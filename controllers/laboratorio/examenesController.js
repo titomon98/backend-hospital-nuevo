@@ -162,7 +162,7 @@ module.exports = {
         const busqueda = req.query.search;
         // Solo exámenes activos del catálogo.
         const condition = busqueda ? {
-          nombre: { [Op.like]: `%${busqueda}%` },
+          [Op.or]: [{ nombre: { [Op.like]: `%${busqueda}%` } }, { tipo_examen: { [Op.like]: `%${busqueda}%` } }],
           estado: 1
         } : { estado: 1 };
       
@@ -205,7 +205,7 @@ module.exports = {
     
       // Solo exámenes activos del catálogo.
       const condition = busqueda ? {
-        nombre: { [Op.like]: `%${busqueda}%` },
+        [Op.or]: [{ nombre: { [Op.like]: `%${busqueda}%` } }, { tipo_examen: { [Op.like]: `%${busqueda}%` } }],
         estado: 1
       } : { estado: 1 };
 
