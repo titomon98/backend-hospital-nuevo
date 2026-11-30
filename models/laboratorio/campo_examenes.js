@@ -16,17 +16,24 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: false
     },
+    // Minimo y maximo solo para la alarma (rango numerico unico); NULL = sin alarma.
     valor_minimo: {
       type: DataTypes.DECIMAL,
-      allowNull: false
+      allowNull: true
     },
     valor_maximo: {
       type: DataTypes.DECIMAL,
-      allowNull: false
+      allowNull: true
     },
     unidades:{
       type: DataTypes.STRING,
-      allowNull: false
+      allowNull: false,
+      defaultValue: ''
+    },
+    // Intervalo de referencia tal como se imprime (ej. "Mujeres: 0.6 - 1.2 mg/dl").
+    referencia: {
+      type: DataTypes.TEXT,
+      allowNull: true
     },
     created_by: {
       type: DataTypes.STRING,

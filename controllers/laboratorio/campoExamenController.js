@@ -4,14 +4,19 @@ const db = require("../../models");
 const CampoExamenes = db.campo_examenes;
 const Op = db.Sequelize.Op;
 
+
+// Campo opcional numerico: '' / null -> null.
+const numOpc = (v) => (v === '' || v === null || v === undefined || isNaN(parseFloat(v)) ? null : parseFloat(v));
+
 module.exports = {
     create(req, res) {
         let form = req.body
         const datos = {
             nombre: form.nombre,
-            valor_minimo: form.valor_minimo,
-            valor_maximo: form.valor_maximo,
-            unidades: form.unidades,
+            valor_minimo: numOpc(form.valor_minimo),
+            valor_maximo: numOpc(form.valor_maximo),
+            unidades: form.unidades ?? '',
+            referencia: form.referencia || null,
             id_examenes_almacenados: form.id_examenes_almacenados,
             created_by: req.user?.user ?? req.body.user
         };
@@ -87,9 +92,10 @@ module.exports = {
         CampoExamenes.update(
             { 
                 nombre: form.nombre,
-                valor_minimo: form.valor_minimo,
-                valor_maximo: form.valor_maximo,
-                unidades: form.unidades,
+                valor_minimo: numOpc(form.valor_minimo),
+                valor_maximo: numOpc(form.valor_maximo),
+                unidades: form.unidades ?? '',
+                referencia: form.referencia || null,
                 updated_by: req.user?.user ?? req.body.user
             },
             { where: { 
@@ -152,7 +158,8 @@ module.exports = {
             where: {
                 id_examenes_almacenados: id_examenes_almacenados
             },
-            attributes: ['id','nombre', 'valor_minimo', 'valor_maximo', 'unidades', 'id_examenes_almacenados']
+            attributes: ['id','nombre', 'valor_minimo', 'valor_maximo', 'unidades', 'referencia', 'id_examenes_almacenados'],
+            order: [['id', 'ASC']]
         })
         .then(data => {
             res.send(data);

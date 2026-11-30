@@ -132,7 +132,7 @@ module.exports = {
                     // Obtener el nombre y valores del campo examen (sin asociación)
                     const campoExamen = await CampoExamen.findOne({
                         where: { id: item.id_campo },
-                        attributes: ['nombre', 'valor_minimo', 'valor_maximo', 'unidades' ]
+                        attributes: ['nombre', 'valor_minimo', 'valor_maximo', 'unidades', 'referencia']
                     });
 
                     const tipoExamen = await TipoExamen.findOne({
@@ -147,6 +147,7 @@ module.exports = {
                         resultado: item.resultado,                  // Resultado del examen
                         valor_minimo: campoExamen ? campoExamen.valor_minimo : null, // Valor mínimo del campo
                         valor_maximo: campoExamen ? campoExamen.valor_maximo : null, // Valor máximo del campo
+                        referencia: campoExamen ? campoExamen.referencia : null,
                         alarma: item.alarma,                        // Si hubo una alarma
                         fecha_hora: item.createdAt,                 // Fecha y hora del resultado
                     };
@@ -202,7 +203,7 @@ module.exports = {
             const detailedData = await Promise.all(examenes.map(async (examen) => {
                 const campoExamen = await CampoExamen.findOne({
                     where: { id: examen.id_campo },
-                    attributes: ['nombre', 'valor_minimo', 'valor_maximo', 'unidades']
+                    attributes: ['nombre', 'valor_minimo', 'valor_maximo', 'unidades', 'referencia']
                 });
                 const tipoExamen = await TipoExamen.findOne({
                     where: { id: examen.id_tipo },
@@ -216,6 +217,7 @@ module.exports = {
                     unidades: campoExamen ? campoExamen.unidades : null,
                     valor_minimo: campoExamen ? campoExamen.valor_minimo : null,
                     valor_maximo: campoExamen ? campoExamen.valor_maximo : null,
+                    referencia: campoExamen ? campoExamen.referencia : null,
                     alarma: examen.alarma,
                     fecha_hora: examen.createdAt
                 };
