@@ -37,15 +37,16 @@ const fechaGT = (d) => new Date(new Date(d).getTime() - 6 * 3600 * 1000).toISOSt
 function agruparPorPaciente(cuentas) {
     const grupos = new Map();
     for (const c of cuentas) {
-        const g = grupos.get(c.id_expediente) || [];
+        // Cada ingreso a laboratorio es su propia cuenta y se cobra por separado.
+        const g = grupos.get(c.id) || [];
         g.push(c);
-        grupos.set(c.id_expediente, g);
+        grupos.set(c.id, g);
     }
     return [...grupos.values()].map((g) => {
         const suma = (campo) => q2(g.reduce((a, c) => a + (parseFloat(c[campo]) || 0), 0));
         const sol = g.map((c) => Number(c.solicitud_descuento));
         return {
-            id: g[0].id_expediente,
+            id: g[0].id,
             id_expediente: g[0].id_expediente,
             expediente: g[0].expediente,
             cuentas: g.map((c) => c.id),
@@ -103,6 +104,10 @@ async function listarPorPaciente(req, where, conPendienteDesde) {
     if (conPendienteDesde) {
         await Promise.all(data.map(async (f) => { f.pendiente_desde = await pendienteDesde(f); }));
     }
+    const refs = data.length ? await examenes.findAll({
+        where: { id_cuenta: { [Op.in]: data.map((f) => f.id) } }, attributes: ['id_cuenta', 'referido'],
+    }) : [];
+    for (const f of data) f.referido = (refs.find((r) => r.id_cuenta === f.id && r.referido) || {}).referido || '';
     return { total: filas.length, last_page: Math.ceil(filas.length / limit), current_page: page + 1, from: page, to: Math.ceil(filas.length / limit), data };
 }
 
@@ -264,7 +269,7 @@ module.exports = {
         const form = req.body.form;
         const t = await db.sequelize.transaction();
         try {
-            const where = form.id_expediente ? { id_expediente: form.id_expediente, estado: 1 } : { id: form.id };
+            const where = form.id ? { id: form.id, estado: 1 } : { id_expediente: form.id_expediente, estado: 1 };
             const cuentas = await Cuenta.findAll({ where, order: [['id', 'ASC']], transaction: t });
             if (form.solicitud_descuento === 2) {
                 const monto = q2(form.descuento);
@@ -323,7 +328,7 @@ module.exports = {
         const t = await db.sequelize.transaction();
         try {
             const cuentas = await Cuenta.findAll({
-                where: { id_expediente: b.id_expediente, estado: 1 },
+                where: b.id_cuenta ? { id: b.id_cuenta, estado: 1 } : { id_expediente: b.id_expediente, estado: 1 },
                 order: [['id', 'ASC']],
                 transaction: t,
                 lock: t.LOCK.UPDATE,
