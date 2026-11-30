@@ -7,6 +7,54 @@ const ExamenesAlmacenados = db.examenes_almacenados;
 const Medicos = db.medicos;
 
 module.exports = {
+    // Comisiones a laboratorio: examenes de laboratorios externos ya cobrados al paciente
+    // (lab_cuenta pagada, por fecha de cobro). Por laboratorio: cobrado al paciente,
+    // lo que corresponde al laboratorio externo y la comision que queda en la caja.
+    // ?fechaInicio&fechaFin&tipos=1,2 (ids de tipo_examenes; sin tipos = todos con comision)
+    async getComisionesLaboratorios(req, res) {
+      const { fechaInicio, fechaFin } = req.query;
+      if (!fechaInicio || !fechaFin) return res.status(400).json({ msg: 'Debe indicar fechaInicio y fechaFin' });
+      try {
+          const ids = String(req.query.tipos || '').split(',').map(Number).filter(Boolean);
+          const tipos = await db.tipo_examenes.findAll({
+              where: ids.length ? { id: ids } : { comision: { [Op.gt]: 0 } },
+              attributes: ['id', 'nombre', 'comision'], order: [['nombre', 'ASC']],
+          });
+          const nombres = tipos.map((x) => x.nombre);
+          const examenes = nombres.length ? await ExamenesRealizados.findAll({
+              where: { comision_porcentaje: { [Op.gt]: 0 }, total: { [Op.gt]: 0 } },
+              attributes: ['id', 'expediente', 'total', 'comision_porcentaje', 'createdAt'],
+              include: [
+                  { model: ExamenesAlmacenados, attributes: ['nombre', 'tipo_examen'], where: { tipo_examen: nombres }, required: true },
+                  { model: db.lab_cuentas, attributes: ['id', 'fecha_corte'], required: true,
+                    include: [{ model: db.expedientes, attributes: ['nombres', 'apellidos'], required: false }],
+                    where: { estado: 0, fecha_corte: { [Op.between]: [`${fechaInicio} 00:00:00`, `${fechaFin} 23:59:59`] } } },
+              ],
+              order: [[db.lab_cuentas, 'fecha_corte', 'ASC']],
+          }) : [];
+          const r2 = (n) => Math.round(n * 100) / 100;
+          const detalle = examenes.map((e) => {
+              const cobrado = parseFloat(e.total) || 0;
+              const comision = r2(cobrado * (parseFloat(e.comision_porcentaje) || 0) / 100);
+              return {
+                  laboratorio: e.examenes_almacenado.tipo_examen, examen: e.examenes_almacenado.nombre,
+                  paciente: e.lab_cuenta.expediente ? `${e.lab_cuenta.expediente.nombres || ''} ${e.lab_cuenta.expediente.apellidos || ''}`.trim() : (e.expediente || ''), cuenta: e.lab_cuenta.id, fecha_cobro: e.lab_cuenta.fecha_corte,
+                  porcentaje: parseFloat(e.comision_porcentaje), cobrado, laboratorio_externo: r2(cobrado - comision), comision,
+              };
+          });
+          const resumen = tipos.map((x) => {
+              const filas = detalle.filter((d) => d.laboratorio === x.nombre);
+              const suma = (k) => r2(filas.reduce((a, d) => a + d[k], 0));
+              return { laboratorio: x.nombre, porcentaje_actual: parseFloat(x.comision), examenes: filas.length,
+                  cobrado: suma('cobrado'), laboratorio_externo: suma('laboratorio_externo'), comision: suma('comision') };
+          });
+          res.json({ resumen, detalle });
+      } catch (error) {
+          console.error(error);
+          res.status(500).json({ msg: 'Error al generar el reporte de comisiones a laboratorio' });
+      }
+    },
+
     // Reporte general de exámenes con el valor total de dinero que generaron, por fechas.
     async getReporteGeneralExamenes(req, res) {
       const { fechaInicio, fechaFin } = req.query;

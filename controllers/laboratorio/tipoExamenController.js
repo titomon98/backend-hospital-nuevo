@@ -9,6 +9,7 @@ module.exports = {
         let form = req.body.form
         const datos = {
             nombre: form.nombre,
+            comision: Math.min(100, Math.max(0, parseFloat(form.comision) || 0)),
             estado: 1
         };
 
@@ -80,8 +81,9 @@ module.exports = {
     update (req, res) {
         let form = req.body.form
         TipoExamen.update(
-            { 
+            {
                 nombre: form.nombre,
+                ...(form.comision !== undefined ? { comision: Math.min(100, Math.max(0, parseFloat(form.comision) || 0)) } : {}),
             },
             { where: { 
                 id: form.id 
@@ -122,8 +124,7 @@ module.exports = {
         });
     },
     get (req, res) {
-        TipoExamen.findAll({attributes: ['id', 'nombre']}, {
-            where: { estado: 1 }})
+        TipoExamen.findAll({ attributes: ['id', 'nombre', 'comision'], where: { estado: 1 } })
         .then(data => {
             res.send(data);
         })

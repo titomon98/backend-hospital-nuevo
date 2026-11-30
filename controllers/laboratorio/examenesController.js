@@ -11,6 +11,12 @@ const Asueto = db.asuetos
 const Op = db.Sequelize.Op;
 const moment = require('moment');
 
+// Condicion extra (o {}) para no ofrecer examenes de tipos desactivados; tipo_examen NULL si se ofrece.
+const sinTiposInactivos = async () => {
+  const nombres = (await db.tipo_examenes.findAll({ where: { estado: 0 }, attributes: ['nombre'] })).map((x) => x.nombre);
+  return nombres.length ? { [Op.and]: [{ [Op.or]: [{ tipo_examen: null }, { tipo_examen: { [Op.notIn]: nombres } }] }] } : {};
+};
+
 // Hoy (hora de Guatemala) es asueto: la fecha exacta o un asueto perpetuo con el mismo dia y mes.
 async function esAsueto(fecha) {
   const [anio, mes, dia] = fecha.toLocaleDateString('en-CA', { timeZone: 'America/Guatemala' }).split('-');
@@ -62,6 +68,9 @@ module.exports = {
           where: { id: form.id_examenes_almacenados, estado: 1 },
           transaction: t,
         });
+        // % de comision del hospital segun el laboratorio (tipo de examen); 0 = propio.
+        const tipos = await db.tipo_examenes.findAll({ attributes: ['nombre', 'comision'], transaction: t });
+        const comisionDe = (ea) => parseFloat((tipos.find((x) => x.nombre === ea.tipo_examen) || {}).comision) || 0;
         const pedidos = new Set([].concat(form.id_examenes_almacenados ?? []).map(Number));
         if (!examenesAlmacenados.length || examenesAlmacenados.length !== pedidos.size) {
           await t.rollback();
@@ -138,6 +147,7 @@ module.exports = {
             id_encargado: form.id_encargado?.id || null,
             pagado: 0,
             por_pagar: esExterno ? 0 : examenAlmacenado.precio_normal,
+            comision_porcentaje: esExterno ? 0 : comisionDe(examenAlmacenado),
             id_examenes_almacenados: examenAlmacenado.id,
             estado: esExterno ? 2 : 1,
             id_cuenta: cuentaCreada.id,
@@ -165,6 +175,7 @@ module.exports = {
           [Op.or]: [{ nombre: { [Op.like]: `%${busqueda}%` } }, { tipo_examen: { [Op.like]: `%${busqueda}%` } }],
           estado: 1
         } : { estado: 1 };
+        Object.assign(condition, await sinTiposInactivos());
       
         
       // OBTENER DIA ACTUAL
@@ -208,6 +219,7 @@ module.exports = {
         [Op.or]: [{ nombre: { [Op.like]: `%${busqueda}%` } }, { tipo_examen: { [Op.like]: `%${busqueda}%` } }],
         estado: 1
       } : { estado: 1 };
+      Object.assign(condition, await sinTiposInactivos());
 
       // OBTENER DIA ACTUAL
       const currentDate = new Date();

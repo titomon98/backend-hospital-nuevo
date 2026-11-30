@@ -46,6 +46,7 @@ module.exports = (router) => {
     router.get('/reporte/laboratio/examenesDiarios', reportesExamenesController.getReporteExamenesDiarios)
     router.get('/reporte/laboratio/porMedico', reportesExamenesController.getReporteExamenesPorMedico)
     router.get('/reporte/laboratio/comisiones', reportesExamenesController.getAllExamenesPorMedico)
+    router.get('/reporte/laboratorio/comisionesLaboratorios', reportesExamenesController.getComisionesLaboratorios)
 
     //reportes de Gerencia
     router.get('/reporte/gerencia/censo', reportesGerenciaController.censoDiario)

@@ -74,6 +74,12 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.DECIMAL(10,2),
       allowNull: false
     },
+    // % de comision del hospital (laboratorio externo); 0 = examen propio.
+    comision_porcentaje: {
+      type: DataTypes.DECIMAL(5,2),
+      allowNull: false,
+      defaultValue: 0
+    },
     id_examenes_almacenados: {
       type: DataTypes.INTEGER,
       allowNull: false
