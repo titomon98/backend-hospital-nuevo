@@ -197,7 +197,7 @@ module.exports = {
       if (!cuenta) return res.status(404).json({ msg: 'No se encontró la cuenta' });
 
       const [med, comun, quir, habitaciones, honorarios, cirugias, pagos, pagosSeguro, segurosExp] = await Promise.all([
-        MovMed.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Medicamento, attributes: ['nombre'], required: false }] }),
+        MovMed.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Medicamento, attributes: ['nombre', 'anestesico'], required: false }] }),
         MovComun.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Comun, attributes: ['nombre'], required: false }] }),
         MovQuir.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Quirurgico, attributes: ['nombre'], required: false }] }),
         DetalleHabitaciones.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, attributes: ['tipo_habitacion', 'costo_base', 'ingreso', 'salida'] }),
@@ -208,9 +208,10 @@ module.exports = {
         Seguro.findAll({ where: { id_expediente: cuenta.id_expediente }, attributes: ['no_poliza', 'nombre_asegurado', 'solvente'], include: [{ model: Aseguradora, attributes: ['nombre'], required: false }] })
       ]);
 
-      const linea = (arr, prodKey) => arr.map(x => {
+      const linea = (arr, prodKey, tipo) => arr.map(x => {
         const p = x.get({ plain: true });
         return {
+          tipo: typeof tipo === 'function' ? tipo(p) : tipo,
           producto: (p[prodKey] && p[prodKey].nombre) ? p[prodKey].nombre : (p.descripcion || ''),
           cantidad: num(p.cantidad),
           precio_venta: num(p.precio_venta).toFixed(2),
@@ -218,7 +219,9 @@ module.exports = {
         };
       });
 
-      const cargosConsumos = [...linea(med, 'medicamento'), ...linea(quir, 'quirurgico'), ...linea(comun, 'comune')];
+      // medicamentos.anestesico esta invertido: 0 = anestesico, 1 = medicamento.
+      const tipoMed = p => (p.medicamento && Number(p.medicamento.anestesico) === 0) ? 'anestesico' : 'medicamento';
+      const cargosConsumos = [...linea(med, 'medicamento', tipoMed), ...linea(quir, 'quirurgico', 'quirurgico'), ...linea(comun, 'comune', 'comun')];
       let totalCargos = cargosConsumos.reduce((s, x) => s + num(x.total), 0);
 
       const cargosHabitaciones = habitaciones.map(h => {
