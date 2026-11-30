@@ -1,16 +1,16 @@
--- Exámenes propios nuevos (formatos 2026). Se crean DESACTIVADOS y en Q0:
--- ponerles precio en "Exámenes disponibles" y activarlos antes de usarlos.
+-- Exámenes propios nuevos (formatos 2026), activos y con precio normal / extraordinario.
+-- precio_costo en 0: ajustarlo en "Exámenes disponibles" cuando se tenga.
 -- Correr ANTES de scripts_campos_examenes.sql (o volver a correr ese script después:
 -- solo agrega campos a los exámenes que aún no tienen).
 -- No duplica: si ya existe un examen propio con ese nombre, no lo crea.
 
 INSERT INTO examenes_almacenados (nombre, precio_normal, precio_sobrecargo, precio_costo, tipo_examen, estado, created_by, createdAt, updatedAt)
-SELECT v.nombre, 0, 0, 0, v.tipo, 0, 'script', NOW(), NOW()
+SELECT v.nombre, v.normal, v.extra, 0, v.tipo, 1, 'script', NOW(), NOW()
 FROM (
-  SELECT 'TSH' nombre, 'HORMONAS' tipo UNION ALL
-  SELECT 'Insulina', 'HORMONAS' UNION ALL
-  SELECT 'Vitamina D', 'HORMONAS' UNION ALL
-  SELECT 'Ferritina', 'QUÍMICA SANGUÍNEA'
+  SELECT 'TSH' nombre, 'HORMONAS' tipo, 185 normal, 200 extra UNION ALL
+  SELECT 'Insulina', 'HORMONAS', 180, 200 UNION ALL
+  SELECT 'Vitamina D', 'HORMONAS', 350, 400 UNION ALL
+  SELECT 'Ferritina', 'QUÍMICA SANGUÍNEA', 220, 250
 ) v
 WHERE EXISTS (SELECT 1 FROM tipo_examenes te WHERE te.nombre = v.tipo)
   AND NOT EXISTS (
@@ -20,6 +20,17 @@ WHERE EXISTS (SELECT 1 FROM tipo_examenes te WHERE te.nombre = v.tipo)
                                                'LABORATORIO ALVAREZ', 'LABORATORIO AGUILAR', 'BANCO DE SANGRE ABO')
   );
 
--- Revisar: deben salir los 4.
-SELECT id, nombre, tipo_examen, estado, precio_normal FROM examenes_almacenados
-WHERE nombre IN ('TSH', 'Insulina', 'Vitamina D', 'Ferritina') AND estado = 0;
+-- Si la versión anterior de este script ya se corrió (exámenes en Q0 y desactivados): precio y activar.
+UPDATE examenes_almacenados ea
+JOIN (
+  SELECT 'TSH' nombre, 185 normal, 200 extra UNION ALL
+  SELECT 'Insulina', 180, 200 UNION ALL
+  SELECT 'Vitamina D', 350, 400 UNION ALL
+  SELECT 'Ferritina', 220, 250
+) v ON v.nombre = ea.nombre
+SET ea.precio_normal = v.normal, ea.precio_sobrecargo = v.extra, ea.estado = 1
+WHERE ea.created_by = 'script' AND ea.precio_normal = 0;
+
+-- Revisar: deben salir los 4, activos y con precio.
+SELECT id, nombre, tipo_examen, estado, precio_normal, precio_sobrecargo FROM examenes_almacenados
+WHERE nombre IN ('TSH', 'Insulina', 'Vitamina D', 'Ferritina') AND created_by = 'script';
