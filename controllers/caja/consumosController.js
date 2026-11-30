@@ -128,7 +128,7 @@ async function itemsDeCuenta(id_cuenta) {
         MovimientoMedicamentos.findAll({ where: { id_cuenta, estado: 1 }, include: [{ ...conClase(Medicamento, ['nombre', 'anestesico'])[0], required: true }] }),
         MovimientoQuirurgico.findAll({ where: { id_cuenta, estado: 1 }, include: [...conClase(Quirurgico, ['nombre']), { model: db.paquetes, attributes: ['nombre'] }] }),
         SalaOperaciones.findAll({ where: { id_cuenta }, include: [{ model: Categoria, attributes: ['categoria'] }] }),
-        Honorario.findAll({ where: { id_cuenta, estado: 1 }, include: [{ model: Medico, attributes: ['nombre'] }] }),
+        Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, include: [{ model: Medico, attributes: ['nombre'] }] }),
         DetalleHabitaciones.findAll({ where: { id_cuenta, estado: 1 }, order: [['ingreso', 'ASC']] }),
     ]);
 
@@ -1102,7 +1102,7 @@ module.exports = {
                 }),
 
                 Honorario.findAll({
-                    where: { id_cuenta, estado: 1 },
+                    where: { id_cuenta, estado: { [Op.ne]: 100 } },
                     attributes: ['id', 'id_medico', 'descripcion', 'total', 'updatedAt', 'estado'],
                     include: [{ model: Medico, attributes: ['nombre'] }],
                 }),
@@ -1308,7 +1308,7 @@ module.exports = {
                 Honorario.findAll({
                     where: {
                         id_cuenta,
-                        estado: 1,
+                        estado: { [Op.ne]: 100 },
                         descripcion: { [Op.ne]: 'pago a medico interno por emergencia' }
                     },
                     attributes: ['total'],
@@ -1316,7 +1316,7 @@ module.exports = {
                 Honorario.findAll({
                     where: {
                         id_cuenta,
-                        estado: 1,
+                        estado: { [Op.ne]: 100 },
                         descripcion: 'pago a medico interno por emergencia'
                     },
                     attributes: ['total'],
@@ -1531,7 +1531,7 @@ module.exports = {
                     attributes: ['id', 'descripcion', 'horas', 'total'],
                 }),
                 Honorario.findAll({
-                    where: { id_cuenta, estado: 1 },
+                    where: { id_cuenta, estado: { [Op.ne]: 100 } },
                     attributes: ['id', 'id_medico', 'descripcion', 'total'],
                     include: [{ model: Medico, attributes: ['nombre'] }],
                 }),

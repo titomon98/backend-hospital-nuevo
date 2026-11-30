@@ -1925,7 +1925,7 @@ module.exports = {
                 // no entran al total de la cuenta del hospital.
                 [],
                 SalaOperaciones.findAll({ where: { id_cuenta }, attributes: ['total'] }),
-                Honorario.findAll({ where: { id_cuenta, estado: 1 }, attributes: ['total'] }),
+                Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, attributes: ['total'] }),
             ]);
 
             const sumar = (arr, campo) =>
@@ -2238,7 +2238,7 @@ module.exports = {
                 // Los examenes son de lab_cuentas y se cobran en la caja del laboratorio:
                 // no entran al total de la cuenta del hospital.
                 [],
-                Honorario.findAll({ where: { id_cuenta, estado: 1 }, attributes: ['total'] }),
+                Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, attributes: ['total'] }),
             ]);
  
             const sumar = (arr, campo) =>
