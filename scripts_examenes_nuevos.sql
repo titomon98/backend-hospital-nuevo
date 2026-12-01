@@ -20,7 +20,7 @@ WHERE EXISTS (SELECT 1 FROM tipo_examenes te WHERE te.nombre = v.tipo)
                                                'LABORATORIO ALVAREZ', 'LABORATORIO AGUILAR', 'BANCO DE SANGRE ABO')
   );
 
--- Si la versión anterior de este script ya se corrió (exámenes en Q0 y desactivados): precio y activar.
+-- Precio y activar también los que ya existían (versión anterior en Q0, o creados a mano en el sistema).
 UPDATE examenes_almacenados ea
 JOIN (
   SELECT 'TSH' nombre, 185 normal, 200 extra UNION ALL
@@ -29,8 +29,8 @@ JOIN (
   SELECT 'Ferritina', 220, 250
 ) v ON v.nombre = ea.nombre
 SET ea.precio_normal = v.normal, ea.precio_sobrecargo = v.extra, ea.estado = 1
-WHERE ea.created_by = 'script' AND ea.precio_normal = 0;
+WHERE ea.tipo_examen IN ('HORMONAS', 'QUÍMICA SANGUÍNEA');
 
 -- Revisar: deben salir los 4, activos y con precio.
 SELECT id, nombre, tipo_examen, estado, precio_normal, precio_sobrecargo FROM examenes_almacenados
-WHERE nombre IN ('TSH', 'Insulina', 'Vitamina D', 'Ferritina') AND created_by = 'script';
+WHERE nombre IN ('TSH', 'Insulina', 'Vitamina D', 'Ferritina') AND tipo_examen IN ('HORMONAS', 'QUÍMICA SANGUÍNEA');
