@@ -576,7 +576,7 @@ FROM examenes_almacenados ea
 JOIN (
   SELECT 1 o, 'Velocidad de eritrosedimentación' nombre, 'mm/hora' unidades, '0 - 20 mm/hora' referencia, 0 mn, 20 mx
 ) v
-WHERE TRIM(REPLACE(ea.nombre, '  ', ' ')) = 'Velocidad deSedimentacion'
+WHERE TRIM(REPLACE(ea.nombre, '  ', ' ')) IN ('Velocidad deSedimentacion', 'Velocidad de Sedimentacion')
   AND COALESCE(ea.tipo_examen, '') NOT IN ('LABORATORIO LOS PINOS', 'HOSPITAL PRIVADO', 'LABORATORIO LA DEMOCRACIA', 'VILAB', 'LABORATORIO ALVAREZ', 'LABORATORIO AGUILAR', 'BANCO DE SANGRE ABO')
   AND NOT EXISTS (SELECT 1 FROM campo_examenes c WHERE c.id_examenes_almacenados = ea.id)
 ORDER BY ea.id, v.o;
@@ -914,7 +914,7 @@ SELECT x.nombre AS no_encontrado FROM (
   SELECT 'Hemoglobina y Hematocrito' nombre UNION ALL 
   SELECT 'Recuento de Blancos y Formula' nombre UNION ALL 
   SELECT 'Recuento de Plaquetas' nombre UNION ALL 
-  SELECT 'Velocidad deSedimentacion' nombre UNION ALL 
+  SELECT 'Velocidad deSedimentacion' nombre UNION ALL SELECT 'Velocidad de Sedimentacion' UNION ALL 
   SELECT 'Grupo Sang. Factor Rh' nombre UNION ALL 
   SELECT 'Frote Periferico' nombre UNION ALL 
   SELECT 'Antiestreptolisina' nombre UNION ALL 
