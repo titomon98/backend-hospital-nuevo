@@ -5,19 +5,20 @@ module.exports = (sequelize, DataTypes) => {
   class cierres_caja extends Model {
     static associate(models) {}
   }
-  const monto = { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 };
+  // Un objeto nuevo por campo: Sequelize modifica la definicion (si se comparte, todos leen `efectivo`).
+  const monto = () => ({ type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 });
   cierres_caja.init({
     area: { type: DataTypes.STRING(20), allowNull: false }, // hospital | laboratorio
     fecha: { type: DataTypes.DATEONLY, allowNull: false }, // dia del corte
     cantidad_cuentas: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    efectivo: monto,
-    tarjeta: monto,
-    recargoTarjeta: monto,
-    deposito: monto,
-    cheque: monto,
-    seguro: monto,
-    transferencia: monto,
-    total: monto,
+    efectivo: monto(),
+    tarjeta: monto(),
+    recargoTarjeta: monto(),
+    deposito: monto(),
+    cheque: monto(),
+    seguro: monto(),
+    transferencia: monto(),
+    total: monto(),
     validado_por: { type: DataTypes.STRING, allowNull: false },
     created_by: { type: DataTypes.STRING },
     updated_by: { type: DataTypes.STRING }
