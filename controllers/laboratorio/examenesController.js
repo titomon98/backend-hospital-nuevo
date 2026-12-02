@@ -111,8 +111,8 @@ module.exports = {
           nombreExpediente = `${form.nombre} ${form.apellido}`;
         }
 
-        // 2) Cuenta de laboratorio. Los exámenes externos no se cobran (total 0).
-        const totalCuenta = esExterno ? 0 : form.total;
+        // 2) Cuenta de laboratorio. Todo se cobra, también lo que se envía a otro laboratorio.
+        const totalCuenta = form.total;
         const cuentaCreada = await Cuenta.create({
           numero: 1,
           total: totalCuenta,
@@ -130,14 +130,15 @@ module.exports = {
         await cuentaCreada.update({ numero: cuentaCreada.id }, { transaction: t });
 
         // 3) Un examen realizado por cada examen almacenado seleccionado.
-        //    Interno: estado 1 (en progreso) y se cobra; externo: estado 2 y sin costo.
+        //    Externo (casilla, o tipo de un laboratorio con comisión): se cobra igual,
+        //    pero no lleva resultados en el sistema.
         const examenesCreados = await Promise.all(
           examenesAlmacenados.map((examenAlmacenado) => Examenes.create({
             expediente: nombreExpediente,
             edad: form.edad,
             cui: form.cui,
             comision: comisionNombre,
-            total: esExterno ? 0 : examenAlmacenado.precio_normal,
+            total: examenAlmacenado.precio_normal,
             correo: form.correo,
             whatsapp: form.whatsapp,
             numero_muestra: form.numero_muestra,
@@ -146,10 +147,11 @@ module.exports = {
             nit: form.nit,
             id_encargado: form.id_encargado?.id || null,
             pagado: 0,
-            por_pagar: esExterno ? 0 : examenAlmacenado.precio_normal,
-            comision_porcentaje: esExterno ? 0 : comisionDe(examenAlmacenado),
+            por_pagar: examenAlmacenado.precio_normal,
+            comision_porcentaje: comisionDe(examenAlmacenado),
+            externo: esExterno || comisionDe(examenAlmacenado) > 0,
             id_examenes_almacenados: examenAlmacenado.id,
-            estado: esExterno ? 2 : 1,
+            estado: 1,
             id_cuenta: cuentaCreada.id,
             id_lab_cuentas: cuentaCreada.id,
             created_by: usuario,
@@ -413,8 +415,10 @@ module.exports = {
       const { limit, offset } = getPagination(Page, Size);
   
       try {
+          // Pagados y pendientes de resultado; los externos no llevan resultados.
           const whereClause = {
-            estado: { [Op.in]: [2] }
+            estado: { [Op.in]: [2] },
+            externo: false
           };
 
           if (FechaDesde && FechaHasta) {

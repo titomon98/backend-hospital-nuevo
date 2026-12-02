@@ -80,6 +80,12 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: 0
     },
+    // Enviado a otro laboratorio: se cobra, pero no lleva resultados en el sistema.
+    externo: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false
+    },
     id_examenes_almacenados: {
       type: DataTypes.INTEGER,
       allowNull: false
