@@ -26,7 +26,7 @@ async function conExamenesYCobrador(rows) {
             attributes: ['id_lab_cuentas', 'total', 'externo'],
             include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
         }),
-        detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by'], order: [['id', 'ASC']] }),
+        detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by', 'createdAt'], order: [['id', 'ASC']] }),
     ]);
     const usuarios = [...new Set(pagos.map((p) => p.created_by).concat(rows.map((c) => c.updated_by)).filter(Boolean))];
     const nombres = usuarios.length
@@ -38,8 +38,10 @@ async function conExamenesYCobrador(rows) {
             nombre: (e.examenes_almacenado || {}).nombre || '', total: e.total, externo: !!e.externo,
         }));
         const lista = detalle.map((e) => e.nombre).filter(Boolean);
-        const user = (pagos.find((p) => p.id_lab_cuenta === c.id) || {}).created_by || c.updated_by || null;
-        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro' };
+        const pago = pagos.find((p) => p.id_lab_cuenta === c.id) || {};
+        const user = pago.created_by || c.updated_by || null;
+        // fecha_cobro en UTC (el primer pago; sin pagos, la ultima actualizacion de la cuenta).
+        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt };
     });
 }
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
