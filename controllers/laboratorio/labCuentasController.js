@@ -23,7 +23,7 @@ async function conExamenesYCobrador(rows) {
     const [exs, pagos] = await Promise.all([
         examenes.findAll({
             where: { id_lab_cuentas: ids, estado: { [Op.ne]: 4 } },
-            attributes: ['id_lab_cuentas', 'total', 'externo'],
+            attributes: ['id_lab_cuentas', 'total', 'externo', 'nombre_factura', 'nit'],
             include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
         }),
         detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by', 'createdAt'], order: [['id', 'ASC']] }),
@@ -38,10 +38,13 @@ async function conExamenesYCobrador(rows) {
             nombre: (e.examenes_almacenado || {}).nombre || '', total: e.total, externo: !!e.externo,
         }));
         const lista = detalle.map((e) => e.nombre).filter(Boolean);
+        // Nombre y NIT de factura capturados al registrar los examenes (el primero que los tenga).
+        const propios = exs.filter((e) => e.id_lab_cuentas === c.id);
+        const datoFactura = (campo) => ((propios.find((e) => String(e[campo] || '').trim()) || {})[campo]) || null;
         const pago = pagos.find((p) => p.id_lab_cuenta === c.id) || {};
         const user = pago.created_by || c.updated_by || null;
         // fecha_cobro en UTC (el primer pago; sin pagos, la ultima actualizacion de la cuenta).
-        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt };
+        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt, nombre_factura: datoFactura('nombre_factura'), nit_factura: datoFactura('nit') };
     });
 }
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
