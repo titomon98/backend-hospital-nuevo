@@ -14,6 +14,30 @@ const examenes = db.examenes_realizados;
 // Si el paciente ya egreso y en la caja del hospital solo faltaba el laboratorio,
 // al cobrarlo aqui se cierra tambien su cuenta del hospital.
 const { cerrarCuentaSiSolvente } = require('../caja/cuentasController');
+
+// Historial de facturacion: exámenes de cada cuenta y quién la cobró (usuario del pago).
+async function conExamenesYCobrador(rows) {
+    const ids = rows.map((c) => c.id);
+    if (!ids.length) return rows;
+    const [exs, pagos] = await Promise.all([
+        examenes.findAll({
+            where: { id_lab_cuentas: ids, estado: { [Op.ne]: 4 } },
+            attributes: ['id_lab_cuentas'],
+            include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
+        }),
+        detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by'], order: [['id', 'ASC']] }),
+    ]);
+    const usuarios = [...new Set(pagos.map((p) => p.created_by).concat(rows.map((c) => c.updated_by)).filter(Boolean))];
+    const nombres = usuarios.length
+        ? Object.fromEntries((await db.usuarios.findAll({ where: { user: usuarios }, attributes: ['user', 'nombre', 'apellidos'] }))
+            .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user]))
+        : {};
+    return rows.map((c) => {
+        const lista = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => (e.examenes_almacenado || {}).nombre).filter(Boolean);
+        const user = (pagos.find((p) => p.id_lab_cuenta === c.id) || {}).created_by || c.updated_by || null;
+        return { ...c.toJSON(), examenes: lista, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro' };
+    });
+}
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
     const lab = await Cuenta.findByPk(idLabCuenta, { attributes: ['id_expediente'] });
     if (!lab || !lab.id_expediente) return;
@@ -229,10 +253,11 @@ module.exports = {
         const order=req.query.order;
         const { limit, offset } = getPagination(page, size);
 
-        // Busca por numero de cuenta o por nombre del paciente.
+        // Busca por numero de cuenta, nombre del paciente o numero de factura.
         var condition = busqueda ? { estado: 0, [Op.or]: [
             { id: { [Op.like]: `%${busqueda}%` } },
-            Sequelize.where(Sequelize.fn('CONCAT', Sequelize.col('expediente.nombres'), ' ', Sequelize.fn('COALESCE', Sequelize.col('expediente.apellidos'), '')), { [Op.like]: `%${busqueda}%` })
+            Sequelize.where(Sequelize.fn('CONCAT', Sequelize.col('expediente.nombres'), ' ', Sequelize.fn('COALESCE', Sequelize.col('expediente.apellidos'), '')), { [Op.like]: `%${busqueda}%` }),
+            { id: { [Op.in]: Sequelize.literal(`(SELECT id_cuenta_laboratorio FROM facturas WHERE estado = 1 AND numero LIKE ${db.sequelize.escape(`%${busqueda}%`)})`) } }
         ] } : { estado: 0 }
         Cuenta.findAndCountAll({ 
             include: [
@@ -241,7 +266,8 @@ module.exports = {
                 }
             ],
             where: condition,order: ordenDe(criterio, order, Expediente, ['id', 'numero', 'total', 'total_pagado', 'pendiente_de_pago', 'createdAt']),limit,offset})
-        .then(data => {
+        .then(async data => {
+        data.rows = await conExamenesYCobrador(data.rows);
         const response = getPagingData(data, page, limit);
         res.send({total:response.totalItems,last_page:response.totalPages, current_page: page+1, from:response.currentPage,to:response.totalPages,data:response.referido});
         })
