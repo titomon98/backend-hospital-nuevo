@@ -17,6 +17,25 @@ const sinTiposInactivos = async () => {
   return nombres.length ? { [Op.and]: [{ [Op.or]: [{ tipo_examen: null }, { tipo_examen: { [Op.notIn]: nombres } }] }] } : {};
 };
 
+// Precio que paga el paciente: el recargo (sabado tarde / asueto) reemplaza al normal
+// y la comision del laboratorio externo se SUMA encima (Q100 + 20% = Q120).
+const precioCobro = (ea, recargo, pct) => {
+  const base = parseFloat((recargo && ea.precio_sobrecargo) || ea.precio_normal) || 0;
+  return Math.round(base * (1 + (parseFloat(pct) || 0) / 100) * 100) / 100;
+};
+
+// % de comision por nombre de tipo de examen (laboratorio); 0 = propio.
+const comisiones = async (t) => {
+  const tipos = await db.tipo_examenes.findAll({ attributes: ['nombre', 'comision'], transaction: t });
+  return (ea) => parseFloat((tipos.find((x) => x.nombre === ea.tipo_examen) || {}).comision) || 0;
+};
+
+// Sabado despues de la 1:00 PM o asueto: se usa precio_sobrecargo.
+async function usaRecargo() {
+  const ahora = new Date();
+  return (ahora.getDay() === 6 && ahora.getHours() >= 13) || esAsueto(ahora);
+}
+
 // Hoy (hora de Guatemala) es asueto: la fecha exacta o un asueto perpetuo con el mismo dia y mes.
 async function esAsueto(fecha) {
   const [anio, mes, dia] = fecha.toLocaleDateString('en-CA', { timeZone: 'America/Guatemala' }).split('-');
@@ -69,8 +88,8 @@ module.exports = {
           transaction: t,
         });
         // % de comision del hospital segun el laboratorio (tipo de examen); 0 = propio.
-        const tipos = await db.tipo_examenes.findAll({ attributes: ['nombre', 'comision'], transaction: t });
-        const comisionDe = (ea) => parseFloat((tipos.find((x) => x.nombre === ea.tipo_examen) || {}).comision) || 0;
+        const comisionDe = await comisiones(t);
+        const recargo = await usaRecargo();
         const pedidos = new Set([].concat(form.id_examenes_almacenados ?? []).map(Number));
         if (!examenesAlmacenados.length || examenesAlmacenados.length !== pedidos.size) {
           await t.rollback();
@@ -138,7 +157,7 @@ module.exports = {
             edad: form.edad,
             cui: form.cui,
             comision: comisionNombre,
-            total: examenAlmacenado.precio_normal,
+            total: precioCobro(examenAlmacenado, recargo, comisionDe(examenAlmacenado)),
             correo: form.correo,
             whatsapp: form.whatsapp,
             numero_muestra: form.numero_muestra,
@@ -147,7 +166,7 @@ module.exports = {
             nit: form.nit,
             id_encargado: form.id_encargado?.id || null,
             pagado: 0,
-            por_pagar: examenAlmacenado.precio_normal,
+            por_pagar: precioCobro(examenAlmacenado, recargo, comisionDe(examenAlmacenado)),
             comision_porcentaje: comisionDe(examenAlmacenado),
             externo: esExterno || comisionDe(examenAlmacenado) > 0,
             id_examenes_almacenados: examenAlmacenado.id,
@@ -180,28 +199,14 @@ module.exports = {
         Object.assign(condition, await sinTiposInactivos());
       
         
-      // OBTENER DIA ACTUAL
-      const currentDate = new Date();
-
-      //VALIDAR SI ES DIA ASUETO
-      const isAsueto = await esAsueto(currentDate);
-      
-      //VALIDAR SI ES SABADO DESPUES DE LA 1:00PM
-      const isSaturdayAfter1PM =
-        currentDate.getDay() === 6 &&
-        (currentDate.getHours() >= 13 || (currentDate.getHours() === 12 && currentDate.getMinutes() >= 60));
-
-      //VALIDANDO CONDICIONES
-      const shouldUseSurcharge = isSaturdayAfter1PM || isAsueto;
+      const [shouldUseSurcharge, comisionDe] = await Promise.all([usaRecargo(), comisiones()]);
 
         try {
           const data = await ExamenAlmacenado.findAll({ where: condition });
           //MODIFICAR PRECIO EN BASE A CONDICIONES
           const modifiedData = data.map((examen) => {
             const examenData = examen.toJSON()
-            if (shouldUseSurcharge) {
-              examenData.precio_normal = examenData.precio_sobrecargo || examenData.precio_normal
-            }
+            examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge, comisionDe(examenData))
             return examenData
           });
           res.send(modifiedData);
@@ -223,19 +228,7 @@ module.exports = {
       } : { estado: 1 };
       Object.assign(condition, await sinTiposInactivos());
 
-      // OBTENER DIA ACTUAL
-      const currentDate = new Date();
-
-      //VALIDAR SI ES DIA ASUETO
-      const isAsueto = await esAsueto(currentDate);
-
-      //VALIDAR SI ES SABADO DESPUES DE LA 1:00PM
-      const isSaturdayAfter1PM =
-        currentDate.getDay() === 6 &&
-        (currentDate.getHours() >= 13 || (currentDate.getHours() === 12 && currentDate.getMinutes() >= 60));
-
-      //VALIDANDO CONDICIONES
-      const shouldUseSurcharge = isSaturdayAfter1PM || isAsueto;
+      const [shouldUseSurcharge, comisionDe] = await Promise.all([usaRecargo(), comisiones()]);
 
       try {
         const { count, rows: data } = await ExamenAlmacenado.findAndCountAll({ 
@@ -247,9 +240,7 @@ module.exports = {
         //MODIFICAR PRECIO EN BASE A CONDICIONES
         const modifiedData = data.map((examen) => {
           const examenData = examen.toJSON()
-          if (shouldUseSurcharge) {
-            examenData.precio_normal = examenData.precio_sobrecargo || examenData.precio_normal
-          }
+          examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge, comisionDe(examenData))
           return examenData
         });
             

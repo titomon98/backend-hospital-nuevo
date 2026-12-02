@@ -8,7 +8,7 @@ const Medicos = db.medicos;
 
 module.exports = {
     // Comisiones a laboratorio: examenes de laboratorios externos ya cobrados al paciente
-    // (lab_cuenta pagada, por fecha de cobro). Por laboratorio: cobrado al paciente,
+    // (lab_cuenta pagada, por fecha de cobro). Por laboratorio: cobrado al paciente (precio + %),
     // lo que corresponde al laboratorio externo y la comision que queda en la caja.
     // ?fechaInicio&fechaFin&tipos=1,2 (ids de tipo_examenes; sin tipos = todos con comision)
     async getComisionesLaboratorios(req, res) {
@@ -35,7 +35,9 @@ module.exports = {
           const r2 = (n) => Math.round(n * 100) / 100;
           const detalle = examenes.map((e) => {
               const cobrado = parseFloat(e.total) || 0;
-              const comision = r2(cobrado * (parseFloat(e.comision_porcentaje) || 0) / 100);
+              // La comision va sumada al precio (Q100 + 20% = Q120): el laboratorio externo
+              // recibe cobrado / 1.20 y la caja se queda con el resto.
+              const comision = r2(cobrado - cobrado / (1 + (parseFloat(e.comision_porcentaje) || 0) / 100));
               return {
                   laboratorio: e.examenes_almacenado.tipo_examen, examen: e.examenes_almacenado.nombre,
                   paciente: e.lab_cuenta.expediente ? `${e.lab_cuenta.expediente.nombres || ''} ${e.lab_cuenta.expediente.apellidos || ''}`.trim() : (e.expediente || ''), cuenta: e.lab_cuenta.id, fecha_cobro: e.lab_cuenta.fecha_corte,
