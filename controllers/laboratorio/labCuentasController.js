@@ -22,7 +22,7 @@ async function conExamenesYCobrador(rows) {
     const [exs, pagos] = await Promise.all([
         examenes.findAll({
             where: { id_lab_cuentas: ids, estado: { [Op.ne]: 4 } },
-            attributes: ['id_lab_cuentas'],
+            attributes: ['id_lab_cuentas', 'total', 'externo'],
             include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
         }),
         detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by'], order: [['id', 'ASC']] }),
@@ -33,9 +33,12 @@ async function conExamenesYCobrador(rows) {
             .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user]))
         : {};
     return rows.map((c) => {
-        const lista = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => (e.examenes_almacenado || {}).nombre).filter(Boolean);
+        const detalle = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => ({
+            nombre: (e.examenes_almacenado || {}).nombre || '', total: e.total, externo: !!e.externo,
+        }));
+        const lista = detalle.map((e) => e.nombre).filter(Boolean);
         const user = (pagos.find((p) => p.id_lab_cuenta === c.id) || {}).created_by || c.updated_by || null;
-        return { ...c.toJSON(), examenes: lista, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro' };
+        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro' };
     });
 }
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
