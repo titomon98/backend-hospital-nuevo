@@ -90,11 +90,12 @@ module.exports = {
         }
     },
 
-    // GET ?area -> ultimos 60 cierres del area.
+    // GET ?area[&fecha] -> ultimos 60 cierres del area (o el del dia indicado).
     async list(req, res) {
         try {
-            if (!AREAS[req.query.area]) return res.status(400).json({ msg: 'Área inválida' });
-            res.send(await Cierre.findAll({ where: { area: req.query.area }, order: [['fecha', 'DESC']], limit: 60 }));
+            const { area, fecha } = req.query;
+            if (!AREAS[area]) return res.status(400).json({ msg: 'Área inválida' });
+            res.send(await Cierre.findAll({ where: { area, ...(fecha ? { fecha } : {}) }, order: [['fecha', 'DESC']], limit: 60 }));
         } catch (error) {
             console.log(error);
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
