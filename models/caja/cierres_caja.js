@@ -19,7 +19,9 @@ module.exports = (sequelize, DataTypes) => {
     seguro: monto(),
     transferencia: monto(),
     total: monto(),
-    validado_por: { type: DataTypes.STRING, allowNull: false },
+    // Validacion (Gerencia/Administracion, desde su sesion): quien y cuando. NULL = pendiente.
+    validado_por: { type: DataTypes.STRING },
+    fecha_validacion: { type: DataTypes.DATE },
     // Correccion (solo Gerencia/Administracion): quien la hizo y el total antes de recalcular.
     corregido_por: { type: DataTypes.STRING },
     total_anterior: { type: DataTypes.DECIMAL(12, 2) },

@@ -31,15 +31,26 @@ async function totalesDelCorte(area, fecha) {
 // Fecha y hora actual de Guatemala (GMT-6, sin horario de verano) como 'YYYY-MM-DDTHH:mm'.
 const ahoraGT = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 16);
 
+// Confirma la contraseña del usuario con sesión (firma de quien valida o corrige).
+async function passwordPropia(req, password) {
+    if (!password) return false;
+    const usuario = await db.usuarios.findOne({ where: { id: req.user.user_id, estado: 1 } });
+    return !!usuario && bcrypt.compare(password, usuario.password);
+}
+
+const error400 = (res, error) => {
+    console.log(error);
+    return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+};
+
 module.exports = {
     totalesDelCorte,
 
-    // POST { area, fecha, usuario_valida, password_valida, corregir }
-    // Un cierre por dia y area. Ya cerrado, solo Gerencia/Administracion puede
-    // corregirlo (corregir: true): se recalcula y se guarda el total anterior.
+    // Paso 1 (caja, administracion o gerencia, en su computadora): POST { area, fecha }.
+    // Un cierre por dia y area; queda pendiente de validacion.
     async cerrar(req, res) {
         try {
-            const { area, fecha, usuario_valida, password_valida, corregir } = req.body;
+            const { area, fecha } = req.body;
             const cfg = AREAS[area];
             if (!cfg || !/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) {
                 return res.status(400).json({ msg: 'Datos del corte inválidos' });
@@ -51,42 +62,48 @@ module.exports = {
             if (ahoraGT() < `${fecha}T${HORA_CIERRE}:00`) {
                 return res.status(400).json({ msg: `La caja de ese día se cierra a partir de las ${HORA_CIERRE - 12}:00 PM` });
             }
-            if (!usuario_valida || !password_valida) {
-                return res.status(400).json({ msg: 'Gerencia o Administración debe ingresar su usuario y contraseña' });
-            }
-            const validador = await db.usuarios.findOne({ where: { user: usuario_valida, estado: 1 } });
-            if (!validador || !cfg.validan.includes(validador.id_tipo_usuario)
-                || !(await bcrypt.compare(password_valida, validador.password))) {
-                return res.status(401).json({ msg: 'Usuario o contraseña de Gerencia/Administración incorrectos' });
-            }
             const previo = await Cierre.findOne({ where: { area, fecha } });
             if (previo) {
-                if (!corregir || !cfg.validan.includes(Number(req.user.id_tipo_usuario))) {
-                    return res.status(409).json({ msg: `La caja de ese día ya fue cerrada por ${previo.created_by}. Solo Gerencia o Administración puede corregirla.`, cierre: previo });
-                }
-                await previo.update({
-                    ...(await totalesDelCorte(area, fecha)),
-                    total_anterior: previo.total,
-                    validado_por: validador.user,
-                    corregido_por: req.user.user,
-                    updated_by: req.user.user
-                });
-                return res.json(previo);
+                return res.status(409).json({ msg: `La caja de ese día ya fue cerrada por ${previo.created_by}. Solo Gerencia o Administración puede corregirla.` });
             }
             const cierre = await Cierre.create({
                 area,
                 fecha,
                 ...(await totalesDelCorte(area, fecha)),
-                validado_por: validador.user,
                 created_by: req.user.user,
                 updated_by: req.user.user
             });
             res.status(201).json(cierre);
         } catch (error) {
-            console.log(error);
             // UNIQUE(area, fecha): dos cierres al mismo tiempo.
             if (error.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ msg: 'La caja de ese día ya fue cerrada' });
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+            return error400(res, error);
+        }
+    },
+
+    // Paso 2 (gerencia o administracion, en su computadora): POST { id, password, corregir }.
+    // Valida un cierre pendiente; con corregir, recalcula los montos (guarda el total anterior).
+    async validar(req, res) {
+        try {
+            const { id, password, corregir } = req.body;
+            const cierre = await Cierre.findByPk(id);
+            if (!cierre) return res.status(404).json({ msg: 'Cierre no encontrado' });
+            if (!AREAS[cierre.area].validan.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia o Administración puede validar o corregir el cierre' });
+            }
+            if (!corregir && cierre.validado_por) {
+                return res.status(409).json({ msg: `Este cierre ya fue validado por ${cierre.validado_por}` });
+            }
+            if (!(await passwordPropia(req, password))) {
+                return res.status(401).json({ msg: 'Contraseña incorrecta' });
+            }
+            const firma = { validado_por: req.user.user, fecha_validacion: new Date(), updated_by: req.user.user };
+            await cierre.update(corregir
+                ? { ...(await totalesDelCorte(cierre.area, cierre.fecha)), total_anterior: cierre.total, corregido_por: req.user.user, ...firma }
+                : firma);
+            res.json(cierre);
+        } catch (error) {
+            return error400(res, error);
         }
     },
 
@@ -97,8 +114,7 @@ module.exports = {
             if (!AREAS[area]) return res.status(400).json({ msg: 'Área inválida' });
             res.send(await Cierre.findAll({ where: { area, ...(fecha ? { fecha } : {}) }, order: [['fecha', 'DESC']], limit: 60 }));
         } catch (error) {
-            console.log(error);
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+            return error400(res, error);
         }
     }
 };
