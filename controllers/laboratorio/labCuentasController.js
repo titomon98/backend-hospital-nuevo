@@ -17,6 +17,13 @@ const examenes = db.examenes_realizados;
 const { cerrarCuentaSiSolvente } = require('../caja/cuentasController');
 
 // Historial de facturacion: exámenes de cada cuenta y quién la cobró (usuario del pago).
+// Fecha de cobro (UTC) de una cuenta de laboratorio: fecha_corte (hora GT) si tiene hora;
+// las cuentas viejas (fecha_corte a las 00:00) usan el primer pago o la ultima actualizacion.
+function fechaCobroLab(c, pago) {
+    const fc = c.fecha_corte ? new Date(c.fecha_corte) : null;
+    if (fc && !isNaN(fc) && fc.toISOString().slice(11, 19) !== '00:00:00') return new Date(fc.getTime() + 6 * 3600 * 1000);
+    return pago.createdAt || c.updatedAt;
+}
 async function conExamenesYCobrador(rows) {
     const ids = rows.map((c) => c.id);
     if (!ids.length) return rows;
@@ -48,7 +55,7 @@ async function conExamenesYCobrador(rows) {
         const pago = pagos.find((p) => p.id_lab_cuenta === c.id) || {};
         const user = pago.created_by || c.updated_by || null;
         // fecha_cobro en UTC (el primer pago; sin pagos, la ultima actualizacion de la cuenta).
-        return { ...plain, medico, examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt, nombre_factura: datoFactura('nombre_factura'), nit_factura: datoFactura('nit') };
+        return { ...plain, medico, examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: fechaCobroLab(plain, pago), nombre_factura: datoFactura('nombre_factura'), nit_factura: datoFactura('nit') };
     });
 }
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {

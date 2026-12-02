@@ -36,6 +36,11 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.TIME,
       allowNull: true
     },
+    // Fecha/hora de cobro (UTC) fijada por Gerencia/Administracion para el corte.
+    // NULL: el corte usa updatedAt (el momento del cobro).
+    fecha_cobro: {
+      type: DataTypes.DATE,
+    },
     fecha_egreso: {
       type: DataTypes.DATEONLY,
     },

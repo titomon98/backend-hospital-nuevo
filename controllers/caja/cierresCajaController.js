@@ -3,7 +3,8 @@ const bcrypt = require('bcryptjs');
 const db = require('../../models');
 const { cortesDelDia } = require('./cuentasController');
 const { cortesLabDelDia } = require('../laboratorio/labDetalleCuentasController');
-const { HORA_CIERRE } = require('../../utils/corteCaja');
+const { HORA_CIERRE, diaCorteDeGt, diaCorteDeUtc } = require('../../utils/corteCaja');
+const { Op } = db.Sequelize;
 const Cierre = db.cierres_caja;
 
 const METODOS = ['efectivo', 'tarjeta', 'recargoTarjeta', 'deposito', 'cheque', 'seguro', 'transferencia'];
@@ -102,6 +103,41 @@ module.exports = {
                 ? { ...(await totalesDelCorte(cierre.area, cierre.fecha)), total_anterior: cierre.total, corregido_por: req.user.user, ...firma }
                 : firma);
             res.json(cierre);
+        } catch (error) {
+            return error400(res, error);
+        }
+    },
+
+    // PUT { area, id_cuenta, fecha: 'YYYY-MM-DD', hora: 'HH:mm' } (hora de Guatemala).
+    // Solo Gerencia/Administracion: mueve el cobro de una cuenta pagada a otro corte.
+    // Los cierres del corte de origen y de destino se eliminan para hacerlos de nuevo.
+    async fechaCobro(req, res) {
+        try {
+            const { area, id_cuenta, fecha, hora } = req.body;
+            const cfg = AREAS[area];
+            if (!cfg || !/^\d{4}-\d{2}-\d{2}$/.test(fecha || '') || !/^\d{2}:\d{2}$/.test(hora || '')) {
+                return res.status(400).json({ msg: 'Ingrese una fecha y hora válidas' });
+            }
+            if (!cfg.validan.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia o Administración puede cambiar la fecha de cobro' });
+            }
+            const lab = area === 'laboratorio';
+            const cuenta = await (lab ? db.lab_cuentas : db.cuentas).findByPk(id_cuenta);
+            if (!cuenta || Number(cuenta.estado) !== 0) return res.status(400).json({ msg: 'La cuenta no está pagada' });
+
+            const gt = new Date(`${fecha}T${hora}:00Z`); // hora GT anclada a UTC
+            const diaAnterior = lab ? diaCorteDeGt(cuenta.fecha_corte) : diaCorteDeUtc(cuenta.fecha_cobro || cuenta.updatedAt);
+            const diaNuevo = diaCorteDeGt(gt);
+            const user = req.user.user;
+            const result = await db.sequelize.transaction(async (t) => {
+                if (lab) await cuenta.update({ fecha_corte: gt, updated_by: user }, { transaction: t });
+                else await cuenta.update({ fecha_cobro: new Date(gt.getTime() + 6 * 3600 * 1000), updated_by: user }, { transaction: t, silent: true });
+                const dias = [...new Set([diaAnterior, diaNuevo])];
+                const borrados = await Cierre.findAll({ where: { area, fecha: { [Op.in]: dias } }, transaction: t });
+                await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
+                return { dia_corte: diaNuevo, cierres_eliminados: borrados.map((c) => c.fecha) };
+            });
+            res.json(result);
         } catch (error) {
             return error400(res, error);
         }

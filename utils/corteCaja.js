@@ -11,4 +11,9 @@ const diaCorteUtc = (col) => `DATE(CONVERT_TZ(${col}, '+00:00', '+03:00'))`;
 // Columna guardada en hora de Guatemala (lab_cuentas.fecha_corte).
 const diaCorteGt = (col) => `DATE(DATE_ADD(${col}, INTERVAL 9 HOUR))`;
 
-module.exports = { HORA_CIERRE, diaCorteUtc, diaCorteGt };
+// Lo mismo en JS: dia de corte de una fecha en hora GT guardada sobre UTC / de una fecha UTC real.
+const H = 3600 * 1000;
+const diaCorteDeGt = (d) => new Date(new Date(d).getTime() + 9 * H).toISOString().slice(0, 10);
+const diaCorteDeUtc = (d) => diaCorteDeGt(new Date(d).getTime() - 6 * H);
+
+module.exports = { HORA_CIERRE, diaCorteUtc, diaCorteGt, diaCorteDeGt, diaCorteDeUtc };

@@ -173,7 +173,7 @@ async function cortesDelDia(fecha) {
         where: {
             [Op.and]: [
                 { estado: 0 },
-                Sequelize.where(Sequelize.literal(diaCorteUtc('cuentas.updatedAt')), fecha)
+                Sequelize.where(Sequelize.literal(diaCorteUtc('COALESCE(cuentas.fecha_cobro, cuentas.updatedAt)')), fecha)
             ]
         }
     });
@@ -601,6 +601,7 @@ module.exports = {
                 plain.total_hospital = d.total_hospital;
                 plain.total_honorarios = d.total_honorarios;
                 plain.total_laboratorio = d.total_laboratorio;
+                plain.fecha_cobro = plain.fecha_cobro || plain.updatedAt; // UTC
                 return plain;
             }));
             res.send({total:response.totalItems,last_page:response.totalPages, current_page: page+1, from:response.currentPage,to:response.totalPages,data:filas});

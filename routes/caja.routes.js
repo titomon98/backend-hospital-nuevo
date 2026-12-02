@@ -86,6 +86,7 @@ module.exports = (router) => {
     // cierre de caja (3 PM): hospital y laboratorio; roles y validacion en el controller
     router.post('/cierresCaja/cerrar', cierresCajaController.cerrar);
     router.post('/cierresCaja/validar', cierresCajaController.validar);
+    router.put('/cierresCaja/fechaCobro', cierresCajaController.fechaCobro);
     router.get('/cierresCaja/list', cierresCajaController.list);
     router.get('/cuentas/getByAccount', cuentasController.getByAccount);
 
