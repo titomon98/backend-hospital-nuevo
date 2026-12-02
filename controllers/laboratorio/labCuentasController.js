@@ -23,7 +23,7 @@ async function conExamenesYCobrador(rows) {
     const [exs, pagos] = await Promise.all([
         examenes.findAll({
             where: { id_lab_cuentas: ids, estado: { [Op.ne]: 4 } },
-            attributes: ['id_lab_cuentas', 'total', 'externo', 'nombre_factura', 'nit'],
+            attributes: ['id_lab_cuentas', 'total', 'externo', 'nombre_factura', 'nit', 'comision', 'referido'],
             include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
         }),
         detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by', 'createdAt'], order: [['id', 'ASC']] }),
@@ -34,6 +34,7 @@ async function conExamenesYCobrador(rows) {
             .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user]))
         : {};
     return rows.map((c) => {
+        const plain = c.toJSON ? c.toJSON() : c;
         const detalle = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => ({
             nombre: (e.examenes_almacenado || {}).nombre || '', total: e.total, externo: !!e.externo,
         }));
@@ -41,10 +42,13 @@ async function conExamenesYCobrador(rows) {
         // Nombre y NIT de factura capturados al registrar los examenes (el primero que los tenga).
         const propios = exs.filter((e) => e.id_lab_cuentas === c.id);
         const datoFactura = (campo) => ((propios.find((e) => String(e[campo] || '').trim()) || {})[campo]) || null;
+        // Medico: el seleccionado en el examen (comision); si no aplica, el referido.
+        const conMedico = propios.find((e) => e.comision && e.comision !== 'NO APLICA');
+        const medico = (conMedico && conMedico.comision) || datoFactura('referido') || '';
         const pago = pagos.find((p) => p.id_lab_cuenta === c.id) || {};
         const user = pago.created_by || c.updated_by || null;
         // fecha_cobro en UTC (el primer pago; sin pagos, la ultima actualizacion de la cuenta).
-        return { ...c.toJSON(), examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt, nombre_factura: datoFactura('nombre_factura'), nit_factura: datoFactura('nit') };
+        return { ...plain, medico, examenes: lista, examenes_detalle: detalle, cantidad_examenes: lista.length, cobrado_por: user ? (nombres[user] || user) : 'Sin registro', fecha_cobro: pago.createdAt || c.updatedAt, nombre_factura: datoFactura('nombre_factura'), nit_factura: datoFactura('nit') };
     });
 }
 async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
@@ -145,6 +149,7 @@ async function listarPorPaciente(req, where, conPendienteDesde) {
 }
 
 module.exports = {
+    conExamenesYCobrador,
     create(req, res) {
         let form = req.body
         const datos = {
@@ -217,9 +222,9 @@ module.exports = {
                 }
             ],
             where: condition,order:[[`${criterio}`,`${order}`]],limit,offset})
-        .then(data => {
-            data.rows = data.rows.map(cuenta => {
-                const cuentaJSON = cuenta.toJSON();
+        .then(async data => {
+            // Quien cobro y medico de cada cuenta (para el detalle del corte).
+            data.rows = (await conExamenesYCobrador(data.rows)).map(cuentaJSON => {
                 // fecha_corte es DATETIME en hora GT: se muestra solo el dia.
                 const [a, m, d] = new Date(cuentaJSON.fecha_corte).toISOString().slice(0, 10).split('-')
                 return {

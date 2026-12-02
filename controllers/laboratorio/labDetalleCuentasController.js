@@ -36,7 +36,9 @@ async function cortesLabDelDia(fecha) {
     const pagos = ids.length ? await db.lab_detalle_pago_cuentas.findAll({ where: { id_lab_cuenta: ids } }) : [];
     const pagosDe = {};
     pagos.forEach((p) => { (pagosDe[p.id_lab_cuenta] = pagosDe[p.id_lab_cuenta] || []).push(p.toJSON()); });
-    return labCaja.map((c) => ({ ...c.toJSON(), numero_factura: facturaDe[c.id] || null, detalle_pago: pagosDe[c.id] || [] }));
+    // Quien cobro y medico (require aqui: labCuentasController carga controladores de caja).
+    const { conExamenesYCobrador } = require('./labCuentasController');
+    return (await conExamenesYCobrador(labCaja)).map((c) => ({ ...c, numero_factura: facturaDe[c.id] || null, detalle_pago: pagosDe[c.id] || [] }));
 }
 
 module.exports = {
