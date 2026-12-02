@@ -20,6 +20,12 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.DECIMAL(10,2),
       allowNull: true
     },
+    // Recargo cobrado por pagar con tarjeta (aparte del total de la cuenta), igual que en hospital.
+    recargoTarjeta: {
+      type: DataTypes.DECIMAL(10,2),
+      allowNull: true,
+      defaultValue: 0
+    },
     deposito: {
       type: DataTypes.DECIMAL(10,2),
       allowNull: true

@@ -351,6 +351,8 @@ module.exports = {
             }
 
             const ahoraGT = new Date(Date.now() - 6 * 3600 * 1000);
+            // Recargo de tarjeta: aparte del total, se registra una sola vez (como en hospital).
+            let recargo = resto.tarjeta > 0 ? Math.max(0, q2(b.recargoTarjeta)) : 0;
             for (const c of cuentas) {
                 let falta = q2(c.pendiente_de_pago);
                 const usa = {};
@@ -370,8 +372,9 @@ module.exports = {
                 }, { transaction: t });
                 if (monto > 0) {
                     const det = await detallePagoCuentas.create({
-                        ...usa, total: monto, tipo: 'finiquito', id_lab_cuenta: c.id, created_by: usuario,
+                        ...usa, recargoTarjeta: recargo, total: monto, tipo: 'finiquito', id_lab_cuenta: c.id, created_by: usuario,
                     }, { transaction: t });
+                    recargo = 0;
                     if (usa.seguro > 0 && b.id_seguro) {
                         await PagoSeguro.create({
                             id_lab_detalle_pago_cuenta: det.id, monto: usa.seguro, id_seguro: b.id_seguro,
