@@ -588,9 +588,8 @@ module.exports = {
         ];
         Cuenta.findAndCountAll({
             include: [
-                {
-                    model: Expediente,
-                }
+                // Medico tratante: se muestra en el detalle de la factura.
+                { model: Expediente, include: [{ model: db.medicos, as: 'medico', attributes: ['id', 'nombre'] }] }
             ],
             where: condition,order: ordenDe(criterio, order, Expediente, ['id', 'numero', 'motivo', 'total', 'total_pagado', 'pendiente_de_pago', 'fecha_egreso', 'createdAt']),limit,offset})
         .then(async data => {
