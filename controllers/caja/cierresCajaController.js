@@ -34,10 +34,12 @@ const ahoraGT = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice
 module.exports = {
     totalesDelCorte,
 
-    // POST { area, fecha, usuario_valida, password_valida }
+    // POST { area, fecha, usuario_valida, password_valida, corregir }
+    // Un cierre por dia y area. Ya cerrado, solo Gerencia/Administracion puede
+    // corregirlo (corregir: true): se recalcula y se guarda el total anterior.
     async cerrar(req, res) {
         try {
-            const { area, fecha, usuario_valida, password_valida } = req.body;
+            const { area, fecha, usuario_valida, password_valida, corregir } = req.body;
             const cfg = AREAS[area];
             if (!cfg || !/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) {
                 return res.status(400).json({ msg: 'Datos del corte inválidos' });
@@ -59,7 +61,17 @@ module.exports = {
             }
             const previo = await Cierre.findOne({ where: { area, fecha } });
             if (previo) {
-                return res.status(409).json({ msg: `La caja de ese día ya fue cerrada por ${previo.created_by}`, cierre: previo });
+                if (!corregir || !cfg.validan.includes(Number(req.user.id_tipo_usuario))) {
+                    return res.status(409).json({ msg: `La caja de ese día ya fue cerrada por ${previo.created_by}. Solo Gerencia o Administración puede corregirla.`, cierre: previo });
+                }
+                await previo.update({
+                    ...(await totalesDelCorte(area, fecha)),
+                    total_anterior: previo.total,
+                    validado_por: validador.user,
+                    corregido_por: req.user.user,
+                    updated_by: req.user.user
+                });
+                return res.json(previo);
             }
             const cierre = await Cierre.create({
                 area,

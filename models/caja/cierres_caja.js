@@ -20,6 +20,9 @@ module.exports = (sequelize, DataTypes) => {
     transferencia: monto(),
     total: monto(),
     validado_por: { type: DataTypes.STRING, allowNull: false },
+    // Correccion (solo Gerencia/Administracion): quien la hizo y el total antes de recalcular.
+    corregido_por: { type: DataTypes.STRING },
+    total_anterior: { type: DataTypes.DECIMAL(12, 2) },
     created_by: { type: DataTypes.STRING },
     updated_by: { type: DataTypes.STRING }
   }, {
