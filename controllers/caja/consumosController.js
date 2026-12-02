@@ -69,21 +69,23 @@ function calcularDiasHabitacion(ingreso, fechaSalida) {
 }
 
 // Costo de un detalle de habitación.
-// - Emergencia: costo_base cubre 2 horas; cada hora completa extra a la tarifa de
-//   emergencia (igual que egresoEmergencia).
+// - Emergencia: costo_base cubre 2 horas; luego tarifa de emergencia por hora o
+//   fracción (igual que egresoEmergencia).
 // - Ambulatorio (costo_base == costo_ambulatorio de la habitación): costo_base cubre
 //   6 horas, luego Q50 por hora o fracción.
 // - Resto: por días (corte 2 PM).
-// El tiempo corre hasta la salida del detalle; si no tiene, hasta el egreso de la
-// cuenta (opciones.finCuenta) y solo si tampoco hay egreso, hasta ahora.
+// El tiempo corre hasta la salida del detalle (traslado), pero nunca después del
+// egreso de la cuenta (opciones.finCuenta): predomina el egreso. Sin ninguno, hasta ahora.
 function costoDetalleHabitacion(detalle, hab, opciones = {}) {
     const costoBase = parseFloat(detalle.costo_base || 0);
-    const fin = detalle.salida ? tiempo.desdeBD(detalle.salida) : (opciones.finCuenta || tiempo.ahora());
+    const salida = detalle.salida ? tiempo.desdeBD(detalle.salida) : null;
+    const egreso = opciones.finCuenta || null;
+    const fin = salida && egreso ? (salida < egreso ? salida : egreso) : (salida || egreso || tiempo.ahora());
     const ingreso = tiempo.ingresoDesdeBD(detalle.ingreso);
     const diffHoras = (fin - ingreso) / (1000 * 60 * 60);
     if (detalle.tipo_habitacion === 'Emergencia') {
         const tarifa = opciones.tarifaEmergencia ?? 25;
-        const horasExtra = Math.floor(Math.max(0, diffHoras - 2));
+        const horasExtra = Math.ceil(Math.max(0, diffHoras - 2));
         return { costo: costoBase + horasExtra * tarifa, cantidad: 1, nota: `emergencia, ${horasExtra} hora(s) extra a Q${tarifa}` };
     }
     const esAmbulatorio = hab && Math.abs(parseFloat(hab.costo_ambulatorio) - costoBase) < 0.01;
@@ -222,6 +224,8 @@ const descuentoDe = (cuenta) => {
 
 module.exports = {
     itemsDeCuenta,
+    costoDetalleHabitacion,
+    opcionesCosto,
 
     async create(req, res) {
         try {
@@ -1219,7 +1223,7 @@ module.exports = {
             const cuenta = await Cuenta.findOne({
                 where: { id_expediente: id },
                 order: [['createdAt', 'DESC']],
-                attributes: ['id', 'motivo', 'motivo_egreso', 'descripcion', 'otros', 'fecha_ingreso', 'hora_ingreso', 'numero_emergencia', 'createdAt', 'created_by'],
+                attributes: ['id', 'motivo', 'motivo_egreso', 'descripcion', 'otros', 'fecha_ingreso', 'hora_ingreso', 'fecha_egreso', 'hora_egreso', 'numero_emergencia', 'createdAt', 'created_by'],
             });
 
             if (!cuenta) {
@@ -1334,32 +1338,12 @@ module.exports = {
                     return acc + (isNaN(val) ? 0 : val);
                 }, 0);
 
-            // Costo de habitación tipo Emergencia: costo_base cubre 2 horas, luego Q25/hora extra
+            // Costo de habitación tipo Emergencia: mismo cálculo que la cuenta (costoDetalleHabitacion).
+            const opcEmergencia = await opcionesCosto(cuenta);
             let costoEmergencia = 0.0;
             for (const detalle of detallesHabitacion) {
                 if (detalle.tipo_habitacion === 'Emergencia') {
-                    // Ingreso y salida anclados a UTC (ver utils/tiempo); antes
-                    // se restaba ingreso crudo contra un "ahora" en GMT-6.
-                    const fechaIngreso = tiempo.ingresoDesdeBD(detalle.ingreso);
-                    const fechaSalida  = detalle.salida ? tiempo.desdeBD(detalle.salida) : tiempo.ahora();
-
-                    const diffMs = fechaSalida - fechaIngreso;
-                    const horasTotales = diffMs / (1000 * 60 * 60);
-                    const horasExtra = Math.floor(Math.max(horasTotales - 2, 0));
-
-                    console.log("Estas son horas extra: " + horasExtra)
-
-                    console.log({
-                        ingreso: detalle.ingreso,
-                        fechaIngreso: fechaIngreso.toISOString(),
-                        fechaSalida: fechaSalida.toISOString(),
-                        horasTotales,
-                        horasExtra,
-                        costo_base: detalle.costo_base,
-                        costoCalculado: parseFloat(detalle.costo_base) + (horasExtra * 25)
-                    });
-
-                    costoEmergencia += parseFloat(detalle.costo_base) + (horasExtra * 25);
+                    costoEmergencia += costoDetalleHabitacion(detalle, null, opcEmergencia).costo;
                 }
             }
 

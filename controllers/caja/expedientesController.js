@@ -2,6 +2,7 @@
 const Sequelize     = require('sequelize');
 const db = require("../../models");
 const tiempo = require("../../utils/tiempo");
+const { costoDetalleHabitacion, opcionesCosto } = require("./consumosController");
 const Expediente = db.expedientes;
 const Cuenta = db.cuentas;
 const Habitaciones = db.habitaciones;
@@ -1821,49 +1822,6 @@ module.exports = {
             return tiempo.desdeFormulario(fecha, hora);
         }
 
-        function calcularCostoHabitacion(detalle, fechaEgreso, habitacion) {
-            // Ingreso y salida se interpretan anclados a UTC para que el calculo
-            // no dependa de la zona horaria del proceso (ver utils/tiempo).
-            const fechaIngreso = tiempo.ingresoDesdeBD(detalle.ingreso);
-            const salida       = new Date(fechaEgreso);
-
-            const costoBase    = parseFloat(detalle.costo_base);
-            const esAmbulatorio = habitacion &&
-                parseFloat(habitacion.costo_ambulatorio) === costoBase;
-
-            if (esAmbulatorio) {
-                const diffMs    = salida - fechaIngreso;
-                const diffHoras = diffMs / (1000 * 60 * 60);
-                // Tras 6 horas de uso, cada hora extra INICIADA se cobra (ceil):
-                // a partir del minuto 6:01 ya se cobra la 7a hora.
-                const horasExtra = Math.ceil(Math.max(0, diffHoras - 6));
-                return costoBase + (horasExtra * 50);
-            } else {
-                const minutosIngreso = fechaIngreso.getUTCHours() * 60 + fechaIngreso.getUTCMinutes();
-                const MIN_7AM = 7  * 60;
-                const MIN_2PM = 14 * 60;
-
-                let dias = 0;
-                const primerCorte2PM = new Date(fechaIngreso);
-                primerCorte2PM.setUTCHours(14, 0, 0, 0);
-
-                if (minutosIngreso < MIN_7AM) {
-                    dias += 1;
-                } else if (minutosIngreso >= MIN_2PM) {
-                    dias += 1;
-                    primerCorte2PM.setUTCDate(primerCorte2PM.getUTCDate() + 1);
-                }
-
-                if (salida > primerCorte2PM) {
-                    const diffMs   = salida - primerCorte2PM;
-                    const periodos = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
-                    dias += periodos;
-                }
-
-                return costoBase * Math.max(dias, 1);  // ← fix: mínimo 1 día
-            }
-        }
-
         const fechaEgreso = buildFechaEgreso(req.body.fecha, req.body.hora);
 
         const cuentas = await Cuenta.findAll({
@@ -1881,9 +1839,10 @@ module.exports = {
                 attributes: ['id', 'tipo_habitacion', 'costo_base', 'ingreso', 'salida', 'id_habitacion'],
             });
 
-            // Actualizar salida en cada detalle_habitacion
+            // Salida solo en las habitaciones que siguen abiertas: las cerradas por un
+            // traslado conservan su hora.
             await Promise.all(
-                detallesHabitacion.map(d =>
+                detallesHabitacion.filter(d => !d.salida).map(d =>
                     d.update({ salida: fechaEgreso })
                 )
             );
@@ -1934,10 +1893,10 @@ module.exports = {
             const sumar = (arr, campo) =>
                 arr.reduce((acc, item) => acc + parseFloat(item[campo] || 0), 0);
 
-            const costoHabitacion = detallesHabitacion.reduce((acc, detalle) => {
-                const habitacion = habitacionesMap[detalle.id_habitacion] || null;
-                return acc + calcularCostoHabitacion(detalle, fechaEgreso, habitacion);
-            }, 0);
+            // Mismo cálculo que la cuenta; predomina el egreso.
+            const opc = { ...(await opcionesCosto(null)), finCuenta: fechaEgreso };
+            const costoHabitacion = detallesHabitacion.reduce((acc, detalle) =>
+                acc + costoDetalleHabitacion(detalle, habitacionesMap[detalle.id_habitacion] || null, opc).costo, 0);
 
             const costoTotal =
                 sumar(consumos,             'subtotal') +
@@ -2206,7 +2165,7 @@ module.exports = {
             const salidaDatetime  = tiempo.desdeFormulario(fecha, hora);
             const ingresoDatetime = tiempo.desdeFormulario(cuenta.fecha_ingreso, cuenta.hora_ingreso);
             const horasTotales = (salidaDatetime - ingresoDatetime) / (1000 * 60 * 60);
-            const horasExtra   = Math.floor(Math.max(horasTotales - 2, 0));
+            const horasExtra   = Math.ceil(Math.max(horasTotales - 2, 0)); // hora o fracción
 
             let costoEmergencia = 0;
             for (const detalle of detallesHabitacion) {
