@@ -5,6 +5,7 @@ const Habitaciones = db.habitaciones;
 const DetalleHabitaciones = db.detalle_habitaciones;
 const Op = db.Sequelize.Op;
 const Cuenta = db.cuentas;
+const tiempo = require("../../utils/tiempo");
 
 module.exports = {
     create(req, res) {
@@ -179,7 +180,15 @@ module.exports = {
             updatedAt: restarHoras(new Date(), 6),
             created_by: req.user?.user ?? req.body.user
         }
-        await DetalleHabitaciones.create(createHabitacion)
+        // Una sola habitacion abierta por cuenta: el traslado cierra la anterior ahora
+        // (salida en hora GT, ver utils/tiempo). Si ya tiene esta misma abierta (doble
+        // clic), no se crea otra.
+        const abiertas = await DetalleHabitaciones.findAll({ where: { id_cuenta: cuenta.id, estado: 1, salida: null } });
+        const otras = abiertas.filter(d => d.id_habitacion !== habitacion.id).map(d => d.id);
+        if (otras.length) {
+            await DetalleHabitaciones.update({ salida: tiempo.ahora(), updated_by: createHabitacion.created_by }, { where: { id: otras } });
+        }
+        if (otras.length === abiertas.length) await DetalleHabitaciones.create(createHabitacion)
 
         await Habitaciones.update(
             { 

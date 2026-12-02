@@ -522,13 +522,16 @@ module.exports = {
             updatedAt: restarHoras(new Date(), 6),
             created_by: req.user?.user ?? req.body.user
         }
-        // Idempotente: si esta cuenta ya tiene esa habitacion abierta (sin salida), un
-        // segundo clic no crea otro detalle (se cobraria la habitacion doble).
+        // Una sola habitacion abierta por cuenta: si ya tiene una (sin salida), no se
+        // asigna otra (se cobrarian las dos). Cambiar de cuarto es un traslado; una
+        // asignacion equivocada se anula en Cobros de habitación.
         const yaAsignada = await DetalleHabitaciones.findOne({
-            where: { id_cuenta: form.cuenta, id_habitacion: habitacion.id, estado: 1, salida: null }
+            where: { id_cuenta: form.cuenta, estado: 1, salida: null },
+            include: [{ model: Habitaciones, attributes: ['numero'] }]
         })
         if (yaAsignada) {
-            return res.status(409).json({ msg: 'La habitación ya está asignada a este paciente' })
+            const numero = yaAsignada.habitacione ? yaAsignada.habitacione.numero : yaAsignada.id_habitacion
+            return res.status(409).json({ msg: `El paciente ya tiene asignada la habitación ${numero}. Para cambiarla use Traslado.` })
         }
         await DetalleHabitaciones.create(createHabitacion)
         // Guardar la categoría del paciente en la cuenta (para el corte).
