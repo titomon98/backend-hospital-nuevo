@@ -172,19 +172,32 @@ module.exports = {
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
         });
     },
-    getByAccount (req, res) {
-        DetalleCuentas.findAll({
-            where:{
-                id_lab_cuenta: req.query.id_lab_cuenta
-            }
-        })
-        .then(data => {
-            res.send(data);
-        })
-        .catch(error => {
+    // Detalle de una cuenta de laboratorio: sus examenes (sin anulados) y, de cuentas
+    // viejas, las filas de lab_detalle_cuentas. Fecha en hora de Guatemala.
+    async getByAccount (req, res) {
+        try {
+            const id = req.query.id_lab_cuenta;
+            const [viejos, examenes] = await Promise.all([
+                DetalleCuentas.findAll({ where: { id_lab_cuenta: id } }),
+                ExamenesRealizados.findAll({
+                    where: { id_lab_cuentas: id, estado: { [Op.ne]: 4 } },
+                    include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
+                    order: [['id', 'ASC']]
+                })
+            ]);
+            const fechaGT = (d) => new Date(d).toLocaleString('es-GT', { timeZone: 'America/Guatemala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+            res.send([
+                ...viejos.map((d) => ({ Descripcion: d.Descripcion, costo: d.costo, createdAt: fechaGT(d.createdAt) })),
+                ...examenes.map((e) => ({
+                    Descripcion: ((e.examenes_almacenado || {}).nombre || 'Examen') + (e.externo ? ' (externo)' : ''),
+                    costo: 'Q' + (parseFloat(e.total) || 0).toFixed(2),
+                    createdAt: fechaGT(e.createdAt)
+                }))
+            ]);
+        } catch (error) {
             console.log(error)
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
+        }
     }
 };
 
