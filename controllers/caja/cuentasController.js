@@ -6,6 +6,7 @@ const tiempo = require("../../utils/tiempo");
 const { montoDescuento } = require("../../utils/descuento");
 const { itemsDeCuenta } = require("./consumosController");
 const { cobradasDelDia } = require("./ventaLibreController");
+const { diaCorteUtc } = require("../../utils/corteCaja");
 const Cuenta = db.cuentas;
 const Expediente = db.expedientes;
 const detallePagoCuentas = db.detalle_pago_cuentas;
@@ -161,7 +162,88 @@ async function abrirCuentaDesdeCorte(cuenta, fechaCorte, horaCorte, usuario, t) 
     return nueva;
 }
 
+// Cuentas cerradas (y ventas libres) del corte de caja del dia `fecha`. El corte
+// es de 3 PM a 3 PM (ver utils/corteCaja); updatedAt se guarda en UTC.
+async function cortesDelDia(fecha) {
+    const cuentas = await Cuenta.findAll({
+        include: [
+            { model: Expediente, include: [{ model: db.medicos, as: 'medico' }] },
+            { model: db.detalle_pago_cuentas }
+        ],
+        where: {
+            [Op.and]: [
+                { estado: 0 },
+                Sequelize.where(Sequelize.literal(diaCorteUtc('cuentas.updatedAt')), fecha)
+            ]
+        }
+    });
+    // El corte de hospital debe reflejar SOLO los consumos de hospital. El total
+    // de la cuenta incluye, además, honorarios médicos y exámenes de laboratorio
+    // (se suman al egresar). Aquí los restamos para dejar solo lo de hospital:
+    //   total_hospital = total_pagado - honorarios - laboratorio
+    // Honorarios: ligados directo a la cuenta. Laboratorio: en la lab_cuenta de la
+    // admisión (misma que cobró el egreso). Honorarios y lab van en sus propios cortes.
+    const rows = await Promise.all(cuentas.map(async (c) => {
+        const plain = c.get({ plain: true });
+
+        const honorarios = await db.detalle_honorarios.sum('total', {
+            where: { id_cuenta: c.id, estado: { [Op.ne]: 100 } }
+        }) || 0;
+
+        // Laboratorio: se cobra en su caja (lab_cuentas), no en esta cuenta. Solo se
+        // descuenta lo cobrado de laboratorio aqui con el cobro anterior.
+        const laboratorio = parseFloat(plain.pagado_laboratorio) || 0;
+
+        const totalPagado = parseFloat(plain.total_pagado) || 0;
+        const totalHospital = Math.max(0, totalPagado - parseFloat(honorarios) - parseFloat(laboratorio));
+
+        plain.total_honorarios = parseFloat(honorarios).toFixed(2);
+        plain.total_laboratorio = parseFloat(laboratorio).toFixed(2);
+        plain.total_hospital = totalHospital.toFixed(2);
+
+        // Categoría del paciente para el corte. Se usa el campo cuentas.tipo_paciente
+        // (guardado al asignar habitación / reingreso / emergencia). Para cuentas
+        // viejas sin ese campo, se cae a la deducción por costo (Emergencia por tipo
+        // de habitación; el resto comparando costo_base con las columnas de costo).
+        let categoria = plain.tipo_paciente || null;
+        if (!categoria) {
+            categoria = 'Hospitalización';
+            const detalleHab = await db.detalle_habitaciones.findOne({
+                where: { id_cuenta: c.id },
+                order: [['id', 'ASC']]
+            });
+            if (detalleHab) {
+                if (detalleHab.tipo_habitacion === 'Emergencia') {
+                    categoria = 'Emergencia';
+                } else if (detalleHab.id_habitacion) {
+                    const hab = await db.habitaciones.findByPk(detalleHab.id_habitacion);
+                    if (hab) {
+                        const base = parseFloat(detalleHab.costo_base);
+                        if (parseFloat(hab.costo_ambulatorio) === base) categoria = 'Ambulatorio';
+                        else if (parseFloat(hab.costo_estudio_de_sueno) === base) categoria = 'Estudio de sueño';
+                        else if (parseFloat(hab.costo_quimioterapia) === base) categoria = 'Quimioterapia';
+                        else categoria = 'Hospitalización';
+                    }
+                }
+            }
+        }
+        plain.categoria = categoria;
+
+        // Número de factura de la cuenta (si existe).
+        const factura = await db.facturas.findOne({
+            where: { id_cuenta_hospital: c.id },
+            attributes: ['numero'],
+            order: [['id', 'DESC']]
+        });
+        plain.numero_factura = (factura && factura.numero) ? factura.numero : null;
+        return plain;
+    }));
+
+    return rows.concat(await cobradasDelDia(fecha));
+}
+
 module.exports = {
+    cortesDelDia,
     desgloseDe,
     cerrarCuentaSiSolvente,
     create(req, res) {
@@ -371,108 +453,13 @@ module.exports = {
         });
     },
 
-    listCortesPerDate(req, res) {
-        const getPagingData = (data, page, limit) => {
-            const { count: totalItems, rows: referido } = data;
-
-            const currentPage = page ? +page : 0;
-            const totalPages = Math.ceil(totalItems / limit);
-
-            return { totalItems, referido, totalPages, currentPage };
-        };
-
-        const getPagination = (page, size) => {
-            const limit = size ? +size : 2;
-            const offset = page ? page * limit : 0;
-
-            return { limit, offset };
-        };
-
-        const fecha = req.query.fecha_corte.split(' ')[0];
-        const condition = {
-            [Op.and]: [
-                { estado: 0 },
-                // updatedAt se guarda en UTC; el dia del corte es el de Guatemala (GMT-6).
-                Sequelize.where(Sequelize.fn('DATE', Sequelize.fn('CONVERT_TZ', Sequelize.col('cuentas.updatedAt'), '+00:00', '-06:00')), fecha)
-            ]
-        };
-
-        Cuenta.findAll({
-            include: [
-                { model: Expediente, include: [{ model: db.medicos, as: 'medico' }] },
-                { model: db.detalle_pago_cuentas }
-            ],
-            where: condition
-        })
-        .then(async (cuentas) => {
-            // El corte de hospital debe reflejar SOLO los consumos de hospital. El total
-            // de la cuenta incluye, además, honorarios médicos y exámenes de laboratorio
-            // (se suman al egresar). Aquí los restamos para dejar solo lo de hospital:
-            //   total_hospital = total_pagado - honorarios - laboratorio
-            // Honorarios: ligados directo a la cuenta. Laboratorio: en la lab_cuenta de la
-            // admisión (misma que cobró el egreso). Honorarios y lab van en sus propios cortes.
-            const rows = await Promise.all(cuentas.map(async (c) => {
-                const plain = c.get({ plain: true });
-
-                const honorarios = await db.detalle_honorarios.sum('total', {
-                    where: { id_cuenta: c.id, estado: { [Op.ne]: 100 } }
-                }) || 0;
-
-                // Laboratorio: se cobra en su caja (lab_cuentas), no en esta cuenta. Solo se
-                // descuenta lo cobrado de laboratorio aqui con el cobro anterior.
-                const laboratorio = parseFloat(plain.pagado_laboratorio) || 0;
-
-                const totalPagado = parseFloat(plain.total_pagado) || 0;
-                const totalHospital = Math.max(0, totalPagado - parseFloat(honorarios) - parseFloat(laboratorio));
-
-                plain.total_honorarios = parseFloat(honorarios).toFixed(2);
-                plain.total_laboratorio = parseFloat(laboratorio).toFixed(2);
-                plain.total_hospital = totalHospital.toFixed(2);
-
-                // Categoría del paciente para el corte. Se usa el campo cuentas.tipo_paciente
-                // (guardado al asignar habitación / reingreso / emergencia). Para cuentas
-                // viejas sin ese campo, se cae a la deducción por costo (Emergencia por tipo
-                // de habitación; el resto comparando costo_base con las columnas de costo).
-                let categoria = plain.tipo_paciente || null;
-                if (!categoria) {
-                    categoria = 'Hospitalización';
-                    const detalleHab = await db.detalle_habitaciones.findOne({
-                        where: { id_cuenta: c.id },
-                        order: [['id', 'ASC']]
-                    });
-                    if (detalleHab) {
-                        if (detalleHab.tipo_habitacion === 'Emergencia') {
-                            categoria = 'Emergencia';
-                        } else if (detalleHab.id_habitacion) {
-                            const hab = await db.habitaciones.findByPk(detalleHab.id_habitacion);
-                            if (hab) {
-                                const base = parseFloat(detalleHab.costo_base);
-                                if (parseFloat(hab.costo_ambulatorio) === base) categoria = 'Ambulatorio';
-                                else if (parseFloat(hab.costo_estudio_de_sueno) === base) categoria = 'Estudio de sueño';
-                                else if (parseFloat(hab.costo_quimioterapia) === base) categoria = 'Quimioterapia';
-                                else categoria = 'Hospitalización';
-                            }
-                        }
-                    }
-                }
-                plain.categoria = categoria;
-
-                // Número de factura de la cuenta (si existe).
-                const factura = await db.facturas.findOne({
-                    where: { id_cuenta_hospital: c.id },
-                    attributes: ['numero'],
-                    order: [['id', 'DESC']]
-                });
-                plain.numero_factura = (factura && factura.numero) ? factura.numero : null;
-                return plain;
-            }));
-
-            res.send(rows.concat(await cobradasDelDia(fecha)));
-        })
-        .catch(error => {
+    async listCortesPerDate(req, res) {
+        try {
+            res.send(await cortesDelDia(req.query.fecha_corte.split(' ')[0]));
+        } catch (error) {
             console.log(error)
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
+        }
     },
 
     listNoPayDiscountRequest(req, res) {

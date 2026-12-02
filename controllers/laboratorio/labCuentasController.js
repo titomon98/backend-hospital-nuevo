@@ -9,6 +9,7 @@ const detalleCuentas = db.lab_detalle_cuentas;
 const Seguro = db.seguros;
 const PagoSeguro = db.lab_pago_seguros;
 const Op = db.Sequelize.Op;
+const { diaCorteGt } = require("../../utils/corteCaja");
 const examenes = db.examenes_realizados;
 
 // Si el paciente ya egreso y en la caja del hospital solo faltaba el laboratorio,
@@ -200,7 +201,8 @@ module.exports = {
         // exámenes (lab_cuentas.fecha_corte).
         const fechaPago = req.query.fecha_corte;
         var condition = { estado: 0 };
-        if (fechaPago) condition.fecha_corte = fechaPago;
+        // Corte de 3 PM a 3 PM (ver utils/corteCaja).
+        if (fechaPago) condition[Op.and] = [Sequelize.where(Sequelize.literal(diaCorteGt('lab_cuentas.fecha_corte')), fechaPago)];
         if (busqueda) condition[Op.or] = [{ '$expediente.nombres$': { [Op.like]: `%${busqueda}%` } }, { '$expediente.apellidos$': { [Op.like]: `%${busqueda}%` } }];
 
         Cuenta.findAndCountAll({ 
@@ -213,7 +215,8 @@ module.exports = {
         .then(data => {
             data.rows = data.rows.map(cuenta => {
                 const cuentaJSON = cuenta.toJSON();
-                const [a, m, d] = cuentaJSON.fecha_corte.split('-')
+                // fecha_corte es DATETIME en hora GT: se muestra solo el dia.
+                const [a, m, d] = new Date(cuentaJSON.fecha_corte).toISOString().slice(0, 10).split('-')
                 return {
                     ...cuentaJSON,
                     fecha_corte: d + '-' + m + '-' + a

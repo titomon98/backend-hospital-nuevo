@@ -1,5 +1,6 @@
 'use strict'
 const db = require("../../models");
+const { diaCorteUtc } = require('../../utils/corteCaja');
 const Op = db.Sequelize.Op;
 const Venta = db.venta_libre_cuentas;
 const Detalle = db.venta_libre_detalles;
@@ -141,7 +142,7 @@ async function cobradasDelDia(fecha) {
         include: INCLUDE_COMPRADOR,
         where: {
             estado: COBRADA,
-            [Op.and]: db.sequelize.where(db.sequelize.fn('DATE', db.sequelize.fn('CONVERT_TZ', db.sequelize.col('fecha_cobro'), '+00:00', '-06:00')), fecha)
+            [Op.and]: db.sequelize.where(db.sequelize.literal(diaCorteUtc('fecha_cobro')), fecha)
         },
         order: [['fecha_cobro', 'ASC']]
     });

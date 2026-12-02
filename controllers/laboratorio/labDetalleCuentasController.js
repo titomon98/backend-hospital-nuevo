@@ -6,8 +6,41 @@ const Cuenta = db.lab_cuentas;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
 const ExamenesRealizados = db.examenes_realizados;
+const { diaCorteGt } = require('../../utils/corteCaja');
+
+// Cuentas de laboratorio cobradas en el corte de caja del dia `fecha` (corte de
+// 3 PM a 3 PM, ver utils/corteCaja), con factura y pagos por metodo.
+async function cortesLabDelDia(fecha) {
+    // 1) Laboratorio cobrado en la caja de laboratorio (pacientes que llegaron
+    //    directo a lab): lab_cuentas cerradas (estado 0) con fecha_corte del día.
+    const labCaja = await Cuenta.findAll({
+        include: [{ model: ExamenesRealizados }, { model: Expediente }],
+        where: {
+            [Op.and]: [
+                { estado: 0 },
+                Sequelize.where(Sequelize.literal(diaCorteGt('lab_cuentas.fecha_corte')), fecha),
+            ]
+        }
+    });
+
+    // El laboratorio de pacientes hospitalizados tambien se cobra en la caja del
+    // laboratorio (ya no dentro de la cuenta del hospital): el corte es solo lo cobrado aqui.
+    // Numero de factura de cada cuenta (si existe), igual que el corte del hospital.
+    const ids = labCaja.map((c) => c.id);
+    const facturas = ids.length
+        ? await db.facturas.findAll({ where: { id_cuenta_laboratorio: ids }, attributes: ['id', 'numero', 'id_cuenta_laboratorio'], order: [['id', 'ASC']] })
+        : [];
+    const facturaDe = {};
+    facturas.forEach((f) => { facturaDe[f.id_cuenta_laboratorio] = f.numero; }); // la mas reciente gana
+    // Pagos de cada cuenta, para el desglose por metodo de pago del corte.
+    const pagos = ids.length ? await db.lab_detalle_pago_cuentas.findAll({ where: { id_lab_cuenta: ids } }) : [];
+    const pagosDe = {};
+    pagos.forEach((p) => { (pagosDe[p.id_lab_cuenta] = pagosDe[p.id_lab_cuenta] || []).push(p.toJSON()); });
+    return labCaja.map((c) => ({ ...c.toJSON(), numero_factura: facturaDe[c.id] || null, detalle_pago: pagosDe[c.id] || [] }));
+}
 
 module.exports = {
+    cortesLabDelDia,
     create(req, res) {
         let form = req.body
         const datos = {
@@ -75,34 +108,8 @@ module.exports = {
     },
 
     async listCortesPerDate(req, res) {
-        const fecha = req.query.fecha_corte.split(' ')[0];
         try {
-            // 1) Laboratorio cobrado en la caja de laboratorio (pacientes que llegaron
-            //    directo a lab): lab_cuentas cerradas (estado 0) con fecha_corte del día.
-            const labCaja = await Cuenta.findAll({
-                include: [{ model: ExamenesRealizados }, { model: Expediente }],
-                where: {
-                    [Op.and]: [
-                        { estado: 0 },
-                        Sequelize.where(Sequelize.fn('DATE', Sequelize.col('lab_cuentas.fecha_corte')), fecha),
-                    ]
-                }
-            });
-
-            // El laboratorio de pacientes hospitalizados tambien se cobra en la caja del
-            // laboratorio (ya no dentro de la cuenta del hospital): el corte es solo lo cobrado aqui.
-            // Numero de factura de cada cuenta (si existe), igual que el corte del hospital.
-            const ids = labCaja.map((c) => c.id);
-            const facturas = ids.length
-                ? await db.facturas.findAll({ where: { id_cuenta_laboratorio: ids }, attributes: ['id', 'numero', 'id_cuenta_laboratorio'], order: [['id', 'ASC']] })
-                : [];
-            const facturaDe = {};
-            facturas.forEach((f) => { facturaDe[f.id_cuenta_laboratorio] = f.numero; }); // la mas reciente gana
-            // Pagos de cada cuenta, para el desglose por metodo de pago del corte.
-            const pagos = ids.length ? await db.lab_detalle_pago_cuentas.findAll({ where: { id_lab_cuenta: ids } }) : [];
-            const pagosDe = {};
-            pagos.forEach((p) => { (pagosDe[p.id_lab_cuenta] = pagosDe[p.id_lab_cuenta] || []).push(p.toJSON()); });
-            res.send(labCaja.map((c) => ({ ...c.toJSON(), numero_factura: facturaDe[c.id] || null, detalle_pago: pagosDe[c.id] || [] })));
+            res.send(await cortesLabDelDia(req.query.fecha_corte.split(' ')[0]));
         } catch (error) {
             console.log(error)
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });

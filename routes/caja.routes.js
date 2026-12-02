@@ -10,6 +10,7 @@ const rubrosController = require('../controllers/caja/rubrosController')
 const cajaChicaController = require('../controllers/caja/cajaChicaController')
 const facturaController = require('../controllers/caja/facturaController.js')
 const ventaLibreController = require('../controllers/caja/ventaLibreController')
+const cierresCajaController = require('../controllers/caja/cierresCajaController')
 
 const soloRoles = (...roles) => (req, res, next) =>
     roles.includes(Number(req.user && req.user.id_tipo_usuario))
@@ -82,6 +83,9 @@ module.exports = (router) => {
     router.post('/cuentas/requestDiscount', cuentasController.DiscountRequest);
     router.get('/cuentas/listDiscount', cuentasController.listNoPayDiscountRequest);
     router.get('/cuentas/listCortesPerDate', cuentasController.listCortesPerDate);
+    // cierre de caja (3 PM): hospital y laboratorio; roles y validacion en el controller
+    router.post('/cierresCaja/cerrar', cierresCajaController.cerrar);
+    router.get('/cierresCaja/list', cierresCajaController.list);
     router.get('/cuentas/getByAccount', cuentasController.getByAccount);
 
     //Facturas
