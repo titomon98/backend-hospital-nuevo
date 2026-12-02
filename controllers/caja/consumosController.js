@@ -110,6 +110,16 @@ async function opcionesCosto(cuenta) {
 const esOxigeno = (c) => ((c.servicio && c.servicio.descripcion) || c.descripcion || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('oxig');
 
+// Laboratorio de la admision: cuentas de laboratorio del expediente, pagadas o no,
+// desde su ingreso mas reciente. Mismo criterio en el desglose de cobro y la Cuenta Total.
+async function labsDeAdmision(id_expediente) {
+    const exp = await Expediente.findByPk(id_expediente, { attributes: ['fecha_ingreso_reciente'] });
+    const desde = exp && exp.fecha_ingreso_reciente;
+    return Cuenta_Lab.findAll({
+        where: { id_expediente, estado: { [Op.in]: [0, 1] }, ...(desde ? { createdAt: { [Op.gte]: desde } } : {}) },
+    });
+}
+
 // Fechas para reportes, en hora de Guatemala. createdAt e ingreso de habitación se
 // guardan en UTC real; salida de habitación ya es hora GT (ver utils/tiempo).
 const fmtUTC = (d) => (d ? moment.utc(d).utcOffset(-360).format('DD/MM/YYYY HH:mm') : '');
@@ -224,6 +234,7 @@ const descuentoDe = (cuenta) => {
 
 module.exports = {
     itemsDeCuenta,
+    labsDeAdmision,
     costoDetalleHabitacion,
     opcionesCosto,
 
@@ -1089,7 +1100,7 @@ module.exports = {
 
                 ids_cuenta_lab.length
                     ? Examenes.findAll({
-                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab } },
+                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab }, estado: { [Op.ne]: 4 } },
                         include: [{ model: ExamenAlmacenado, attributes: ['nombre'] }],
                         attributes: [
                             'id', 'expediente', 'cui', 'comision', 'total', 'correo', 'whatsapp',
@@ -1238,13 +1249,8 @@ module.exports = {
 
             const id_cuenta = cuenta.id;
 
-            // Un expediente puede tener varias cuentas de laboratorio activas a la vez;
-            // hay que sumar los examenes de todas, no solo de la mas reciente.
-            const cuentasLab = await Cuenta_Lab.findAll({
-                where: { id_expediente: id, estado: 1 },
-                order: [['createdAt', 'DESC']],
-                attributes: ['id'],
-            });
+            // Laboratorio de la admision (pagado o no): la Cuenta Total lo muestra completo.
+            const cuentasLab = await labsDeAdmision(id);
             const ids_cuenta_lab = cuentasLab.map(c => c.id);
 
             let nombreMedico = 'NO ASIGNADO';
@@ -1304,7 +1310,7 @@ module.exports = {
                 }),
                 ids_cuenta_lab.length
                     ? Examenes.findAll({
-                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab } },
+                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab }, estado: { [Op.ne]: 4 } },
                         include: [{ model: ExamenAlmacenado, attributes: ['nombre'] }],
                         attributes: ['id', 'total'],
                     })
@@ -1440,13 +1446,8 @@ module.exports = {
 
             const id_cuenta = cuenta.id;
 
-            // Un expediente puede tener varias cuentas de laboratorio activas a la vez;
-            // hay que sumar los examenes de todas, no solo de la mas reciente.
-            const cuentasLab = await Cuenta_Lab.findAll({
-                where: { id_expediente: id, estado: 1 },
-                order: [['createdAt', 'DESC']],
-                attributes: ['id'],
-            });
+            // Laboratorio de la admision (pagado o no): la Cuenta Total lo muestra completo.
+            const cuentasLab = await labsDeAdmision(id);
             const ids_cuenta_lab = cuentasLab.map(c => c.id);
 
             let nombremedico = 'NO ASIGNADO';
@@ -1504,7 +1505,7 @@ module.exports = {
                 }),
                 ids_cuenta_lab.length
                     ? Examenes.findAll({
-                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab } },
+                        where: { id_cuenta: { [Op.in]: ids_cuenta_lab }, estado: { [Op.ne]: 4 } },
                         include: [{ model: ExamenAlmacenado, attributes: ['nombre'] }],
                         attributes: ['id', 'total', 'estado'],
                     })

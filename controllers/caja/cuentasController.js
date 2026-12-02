@@ -4,7 +4,7 @@ const db = require("../../models");
 const { ordenDe } = require("../../utils/ordenLista");
 const tiempo = require("../../utils/tiempo");
 const { montoDescuento } = require("../../utils/descuento");
-const { itemsDeCuenta } = require("./consumosController");
+const { itemsDeCuenta, labsDeAdmision } = require("./consumosController");
 const { cobradasDelDia } = require("./ventaLibreController");
 const { diaCorteUtc } = require("../../utils/corteCaja");
 const Cuenta = db.cuentas;
@@ -50,19 +50,11 @@ async function totalesPorCategoria(cuenta) {
 
     // La cuenta del hospital no incluye laboratorio (los examenes viven en lab_cuentas y
     // se cobran en su caja). Aqui solo se informa el laboratorio de la admision.
-    const expediente = await db.expedientes.findByPk(cuenta.id_expediente, { attributes: ['fecha_ingreso_reciente'] });
-    const desdeIngreso = expediente ? expediente.fecha_ingreso_reciente : null;
-    const labs = await db.lab_cuentas.findAll({
-        where: {
-            id_expediente: cuenta.id_expediente,
-            estado: { [Op.in]: [0, 1] },
-            ...(desdeIngreso ? { createdAt: { [Op.gte]: desdeIngreso } } : {})
-        }
-    });
+    const labs = await labsDeAdmision(cuenta.id_expediente);
     let laboratorio = 0;
     let laboratorioAbierto = 0;
     for (const l of labs) {
-        const examenes = parseFloat(await db.examenes_realizados.sum('total', { where: { id_cuenta: l.id } }) || 0);
+        const examenes = parseFloat(await db.examenes_realizados.sum('total', { where: { id_cuenta: l.id, estado: { [Op.ne]: 4 } } }) || 0);
         laboratorio += examenes;
         if (Number(l.estado) === 1) laboratorioAbierto += Math.max(0, examenes - (parseFloat(l.total_pagado) || 0));
     }
