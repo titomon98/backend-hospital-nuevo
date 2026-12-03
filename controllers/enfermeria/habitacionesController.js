@@ -190,6 +190,11 @@ module.exports = {
         }
         if (otras.length === abiertas.length) await DetalleHabitaciones.create(createHabitacion)
 
+        // El paciente deja libre cualquier otra habitacion que tuviera ocupada (traslado).
+        await Habitaciones.update(
+            { estado: 1, ocupante: null },
+            { where: { ocupante: req.body.ocupante, id: { [Op.ne]: habitacion.id } } }
+        )
         await Habitaciones.update(
             { 
                 estado: 2,
