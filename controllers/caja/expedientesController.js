@@ -523,16 +523,23 @@ module.exports = {
             updatedAt: restarHoras(new Date(), 6),
             created_by: req.user?.user ?? req.body.user
         }
-        // Una sola habitacion abierta por cuenta: si ya tiene una (sin salida), no se
-        // asigna otra (se cobrarian las dos). Cambiar de cuarto es un traslado; una
-        // asignacion equivocada se anula en Cobros de habitación.
-        const yaAsignada = await DetalleHabitaciones.findOne({
+        // Una sola habitacion abierta por cuenta. Si ya tiene una, esto es un cambio de
+        // habitacion (traslado): la anterior se cierra a la hora indicada y el ingreso
+        // del paciente NO cambia.
+        const abierta = await DetalleHabitaciones.findOne({
             where: { id_cuenta: form.cuenta, estado: 1, salida: null },
             include: [{ model: Habitaciones, attributes: ['numero'] }]
         })
-        if (yaAsignada) {
-            const numero = yaAsignada.habitacione ? yaAsignada.habitacione.numero : yaAsignada.id_habitacion
-            return res.status(409).json({ msg: `El paciente ya tiene asignada la habitación ${numero}. Para cambiarla use Traslado.` })
+        if (abierta) {
+            if (Number(abierta.id_habitacion) === Number(habitacion.id)) {
+                return res.status(409).json({ msg: `El paciente ya está en la habitación ${habitacion.numero}.` })
+            }
+            const salida = tiempo.desdeFormulario(form.fecha, form.hora)
+            if (salida.getTime() <= tiempo.ingresoDesdeBD(abierta.ingreso).getTime()) {
+                const numero = abierta.habitacione ? abierta.habitacione.numero : abierta.id_habitacion
+                return res.status(400).json({ msg: `La fecha y hora del cambio debe ser posterior al ingreso a la habitación ${numero}.` })
+            }
+            await abierta.update({ salida, updated_by: createHabitacion.created_by })
         }
         await DetalleHabitaciones.create(createHabitacion)
         // Guardar la categoría del paciente en la cuenta (para el corte).
@@ -558,6 +565,7 @@ module.exports = {
                 id: form.habitacion
             }}
         )
+        if (abierta) return res.send({ msg: 'Habitación cambiada' })
         Expediente.update(
         { 
             estado: 1,
