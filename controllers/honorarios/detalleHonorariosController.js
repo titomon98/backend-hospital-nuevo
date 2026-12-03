@@ -42,8 +42,9 @@ module.exports = {
       return res.status(400).json({ msg: 'El id_medico debe ser un número entero' });
     }
     const monto = Number(req.body.total);
-    if (!Number.isFinite(monto) || monto <= 0) {
-      return res.status(400).json({ msg: 'El honorario debe ser un monto mayor a cero' });
+    // Q0 es valido (cortesia / medico tratante); negativo nunca.
+    if (!Number.isFinite(monto) || monto < 0) {
+      return res.status(400).json({ msg: 'El honorario no puede ser negativo' });
     }
     
     const cuentas = await Cuenta.findAll({
