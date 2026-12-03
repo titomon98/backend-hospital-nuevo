@@ -1214,6 +1214,41 @@ module.exports = {
         }
     },
     
+    // Anula el derecho de emergencia (habitacion "Emergencia": base + horas extra) de la
+    // cuenta sin pagar mas reciente del paciente. Gerencia (1), Administracion (3) y
+    // medicos internos (11). Si la cuenta ya tiene egreso, su total ya lo incluia y se descuenta.
+    async anularDerechoEmergencia(req, res) {
+        if (![1, 3, 11].includes(Number(req.user?.id_tipo_usuario))) {
+            return res.status(403).json({ msg: 'Solo Gerencia, Administración o médicos internos pueden anular el derecho de emergencia' });
+        }
+        const t = await db.sequelize.transaction();
+        try {
+            const cuenta = await Cuenta.findOne({
+                where: { id_expediente: req.body.id_expediente, estado: { [Op.ne]: 0 } },
+                order: [['createdAt', 'DESC']], transaction: t, lock: t.LOCK.UPDATE,
+            });
+            const detalle = cuenta && await DetalleHabitaciones.findOne({
+                where: { id_cuenta: cuenta.id, tipo_habitacion: 'Emergencia', estado: 1 }, transaction: t,
+            });
+            if (!detalle) {
+                await t.rollback();
+                return res.status(409).json({ msg: 'El paciente no tiene derecho de emergencia pendiente (ya se anuló o ya se pagó)' });
+            }
+            const { costo } = costoDetalleHabitacion(detalle, null, await opcionesCosto(cuenta));
+            await detalle.update({ estado: 0, updated_by: req.user.user }, { transaction: t });
+            if (cuenta.fecha_egreso) {
+                const menos = (v) => Math.round(Math.max(0, (parseFloat(v) || 0) - costo) * 100) / 100;
+                await cuenta.update({ total: menos(cuenta.total), pendiente_de_pago: menos(cuenta.pendiente_de_pago), updated_by: req.user.user }, { transaction: t });
+            }
+            await t.commit();
+            return res.json({ msg: `Derecho de emergencia anulado (Q${costo.toFixed(2)})`, monto: costo });
+        } catch (error) {
+            await t.rollback();
+            console.error(error);
+            return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
+    },
+
     async getHojaEmergencia(req, res) {
         const { id } = req.params;
 
