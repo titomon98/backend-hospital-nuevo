@@ -201,9 +201,12 @@ module.exports = {
             }
 
             const existenciaActual = parseInt(producto.existencia_actual) || 0;
+            // NO INVENTARIADO (comun/quirurgico) no lleva existencias: nunca se agota,
+            // se surte sin validar ni mover inventario (igual que en los consumos).
+            const noInventariado = producto.inventariado === 'NO INVENTARIADO';
 
             // VALIDACION: nunca dejar existencias en negativo.
-            if (existenciaActual < cantidad) {
+            if (!noInventariado && existenciaActual < cantidad) {
                 const err = new Error('Existencia insuficiente para surtir la línea');
                 err.status = 400;
                 throw err;
@@ -217,10 +220,12 @@ module.exports = {
                 : 'existencia_actual_farmacia';
             const existenciaDestino = parseInt(producto[campoDestino]) || 0;
 
-            await producto.update({
-                existencia_actual: existenciaActual - cantidad,
-                [campoDestino]: existenciaDestino + cantidad
-            }, { transaction: t });
+            if (!noInventariado) {
+                await producto.update({
+                    existencia_actual: existenciaActual - cantidad,
+                    [campoDestino]: existenciaDestino + cantidad
+                }, { transaction: t });
+            }
 
             // Marca la linea como surtida.
             await detalle.update({ estado: 0 }, { transaction: t });
