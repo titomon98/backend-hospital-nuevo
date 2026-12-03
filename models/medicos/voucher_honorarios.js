@@ -40,6 +40,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.DECIMAL(20, 2),
       allowNull: true
     },
+    observaciones: {
+      type: DataTypes.STRING(500),
+      allowNull: true,
+    },
     fecha_creacion: {
       type: DataTypes.DATE,
       allowNull: false

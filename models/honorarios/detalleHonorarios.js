@@ -37,6 +37,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: false
     },
+    id_voucher: { // voucher_honorarios en el que se pago (null = pendiente o voucher viejo)
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
     descripcion: {
       type: DataTypes.STRING(250),
       allowNull: true

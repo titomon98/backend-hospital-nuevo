@@ -35,6 +35,8 @@ module.exports = (router) => {
     router.post('/voucher/create', voucherHonorariosController.create);
     router.get('/voucher/getSearch', voucherHonorariosController.getSearch);
     router.get('/voucher/getPacientesHonorarios', voucherHonorariosController.getPacientesHonorarios)
+    router.get('/voucher/listByFecha', voucherHonorariosController.listByFecha);
+    router.get('/voucher/detalle', voucherHonorariosController.detalle);
 
     //personal
     router.get('/personal/list', personalController.list);

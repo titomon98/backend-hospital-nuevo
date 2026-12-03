@@ -9,6 +9,79 @@ const Expedientes = db.expedientes
 const VoucherHonorarios = db.voucher_honorarios;
 const Op = db.Sequelize.Op;
 
+// Filas del voucher (paciente, expediente, tipo de pago, fecha, total) a partir de detalle_honorarios.
+async function filasHonorarios(pacientes) {
+    if (!pacientes.length) return [];
+    const idsCuentas = pacientes.map((item) => item.id_cuenta);
+    const cuentas = await Cuentas.findAll({
+        where: { id: { [Op.in]: idsCuentas } },
+        attributes: ['id', 'id_expediente'],
+        raw: true,
+    });
+
+    const idsExpedientes = cuentas.map((cuenta) => cuenta.id_expediente);
+    const expedientes = await Expedientes.findAll({
+        where: { id: { [Op.in]: idsExpedientes } },
+        attributes: ['id', 'nombres', 'apellidos', 'expediente'],
+        raw: true,
+    });
+
+    const idsMasRecientes = await tipoPago.findAll({
+        where: { id_cuenta: { [Op.in]: idsCuentas } },
+        attributes: [
+            'id_cuenta',
+            [Sequelize.fn('MAX', Sequelize.col('updatedAt')), 'ultimoPago']
+        ],
+        group: ['id_cuenta'],
+        raw: true,
+    });
+
+    const idsFechas = idsMasRecientes.map(item => ({
+        id_cuenta: item.id_cuenta,
+        updatedAt: item.ultimoPago,
+    }));
+
+    const ultimoPagos = await tipoPago.findAll({
+        where: {
+            [Op.or]: idsFechas.map(item => ({
+                id_cuenta: item.id_cuenta,
+                updatedAt: item.updatedAt,
+            })),
+        },
+        attributes: ['id', 'id_cuenta', 'efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia', 'updatedAt'],
+        raw: true,
+    });
+
+    const expedientesMap = expedientes.reduce((map, expediente) => {
+        map[expediente.id] = expediente;
+        return map;
+    }, {});
+
+    const tipoPagoMap = ultimoPagos.reduce((map, tipo) => {
+        map[tipo.id_cuenta] = tipo;
+        return map;
+    }, {});
+
+    const pacientesMedico = pacientes.map(detalle => {
+        const cuenta = cuentas.find(c => c.id === detalle.id_cuenta);
+        const expediente = cuenta ? expedientesMap[cuenta.id_expediente] : null;
+        const pago = tipoPagoMap[detalle.id_cuenta] || {};
+        const tipoConDinero = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia']
+            .find(tipo => pago[tipo] > 0) || 'Ninguno';
+
+        return {
+            id: detalle.id,
+            paciente: expediente ? `${expediente.nombres} ${expediente.apellidos}` : 'Desconocido',
+            expediente: expediente ? expediente.expediente : null,
+            lugar: detalle.lugar,
+            total: parseFloat(detalle.total),
+            fecha: detalle.createdAt,
+            tipoPago: tipoConDinero
+        };
+    });
+    return pacientesMedico;
+}
+
 module.exports = {
     async create(req, res) {
         let form = req.body
@@ -34,6 +107,7 @@ module.exports = {
             fecha_creacion: restarHoras(new Date(), 6),
             createdAt: new Date(),
             updatedAt: restarHoras(new Date(), 6),
+            observaciones: form.observaciones || null,
             created_by: req.user?.user ?? req.body.user
         };
 
@@ -43,15 +117,19 @@ module.exports = {
         const ids = Array.isArray(form.id_paciente) ? form.id_paciente : [form.id_paciente];
         const t = await db.sequelize.transaction();
         try {
+            if (!ids.length) {
+                await t.rollback();
+                return res.status(409).json({ msg: 'Seleccione al menos un honorario a pagar.' });
+            }
+            const voucher = await VoucherHonorarios.create(datos, { transaction: t });
             const [pagados] = await Honorarios.update(
-                { estado: 0, updatedAt: restarHoras(new Date(), 6) },
+                { estado: 0, id_voucher: voucher.id, updatedAt: restarHoras(new Date(), 6) },
                 { where: { id: { [Op.in]: ids }, id_medico: form.medico.id, estado: 1 }, transaction: t }
             );
-            if (!ids.length || pagados !== ids.length) {
+            if (pagados !== ids.length) {
                 await t.rollback();
                 return res.status(409).json({ msg: 'Alguno de los honorarios elegidos ya fue pagado. Actualice la lista e intente de nuevo.' });
             }
-            const voucher = await VoucherHonorarios.create(datos, { transaction: t });
             await t.commit();
             return res.send(voucher);
         } catch (error) {
@@ -128,73 +206,7 @@ module.exports = {
                 return res.json({ pacientes: [], Total: 0 });
             }
 
-            const idsCuentas = pacientes.map((item) => item.id_cuenta);
-            const cuentas = await Cuentas.findAll({
-                where: { id: { [Op.in]: idsCuentas } },
-                attributes: ['id', 'id_expediente'],
-                raw: true,
-            });
-
-            const idsExpedientes = cuentas.map((cuenta) => cuenta.id_expediente);
-            const expedientes = await Expedientes.findAll({
-                where: { id: { [Op.in]: idsExpedientes } },
-                attributes: ['id', 'nombres', 'apellidos', 'expediente'],
-                raw: true,
-            });
-
-            const idsMasRecientes = await tipoPago.findAll({
-                where: { id_cuenta: { [Op.in]: idsCuentas } },
-                attributes: [
-                    'id_cuenta',
-                    [Sequelize.fn('MAX', Sequelize.col('updatedAt')), 'ultimoPago']
-                ],
-                group: ['id_cuenta'],
-                raw: true,
-            });
-
-            const idsFechas = idsMasRecientes.map(item => ({
-                id_cuenta: item.id_cuenta,
-                updatedAt: item.ultimoPago,
-            }));
-
-            const ultimoPagos = await tipoPago.findAll({
-                where: {
-                    [Op.or]: idsFechas.map(item => ({
-                        id_cuenta: item.id_cuenta,
-                        updatedAt: item.updatedAt,
-                    })),
-                },
-                attributes: ['id', 'id_cuenta', 'efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia', 'updatedAt'],
-                raw: true,
-            });
-
-            const expedientesMap = expedientes.reduce((map, expediente) => {
-                map[expediente.id] = expediente;
-                return map;
-            }, {});
-
-            const tipoPagoMap = ultimoPagos.reduce((map, tipo) => {
-                map[tipo.id_cuenta] = tipo;
-                return map;
-            }, {});
-
-            const pacientesMedico = pacientes.map(detalle => {
-                const cuenta = cuentas.find(c => c.id === detalle.id_cuenta);
-                const expediente = cuenta ? expedientesMap[cuenta.id_expediente] : null;
-                const pago = tipoPagoMap[detalle.id_cuenta] || {};
-                const tipoConDinero = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia']
-                    .find(tipo => pago[tipo] > 0) || 'Ninguno';
-
-                return {
-                    id: detalle.id,
-                    paciente: expediente ? `${expediente.nombres} ${expediente.apellidos}` : 'Desconocido',
-                    expediente: expediente ? expediente.expediente : null,
-                    lugar: detalle.lugar,
-                    total: parseFloat(detalle.total),
-                    fecha: detalle.createdAt,
-                    tipoPago: tipoConDinero
-                };
-            });
+            const pacientesMedico = await filasHonorarios(pacientes);
 
             const totalHonorarios = pacientesMedico.reduce((sum, p) => sum + p.total, 0);
 
@@ -203,6 +215,53 @@ module.exports = {
             console.error(error);
             res.status(500).json({ error: 'Error al obtener pacientes' });
         }
-    }
-};
+    },
 
+    // Vouchers emitidos en un dia (fecha_creacion es hora GT).
+    async listByFecha(req, res) {
+        const fecha = req.query.fecha;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) return res.status(400).json({ msg: 'Fecha invalida' });
+        try {
+            const vouchers = await VoucherHonorarios.findAll({
+                where: Sequelize.where(Sequelize.fn('DATE', Sequelize.col('fecha_creacion')), fecha),
+                attributes: ['id', 'nombre_medico', 'cantidad_pagada', 'fecha_creacion', 'created_by'],
+                order: [['id', 'DESC']],
+            });
+            return res.json(vouchers);
+        } catch (error) {
+            console.error(error);
+            return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
+    },
+
+    // Datos para reimprimir un voucher: encabezado + honorarios pagados en el.
+    async detalle(req, res) {
+        try {
+            const voucher = await VoucherHonorarios.findOne({ where: { id: req.query.id } });
+            if (!voucher) return res.status(404).json({ msg: 'Voucher no encontrado' });
+            let honorarios = await Honorarios.findAll({
+                where: { id_voucher: voucher.id },
+                attributes: ['id', 'id_cuenta', 'total', 'lugar', 'createdAt'], order: [['createdAt', 'ASC']], raw: true,
+            });
+            let aproximado = false;
+            if (!honorarios.length) {
+                // ponytail: vouchers anteriores a id_voucher se reconstruyen por medico + hora de pago
+                // (±2 min); dos vouchers del mismo medico en esa ventana se mezclarian.
+                // fecha_creacion es solo fecha; el honorario guarda updatedAt = createdAt del voucher - 6 h.
+                const t0 = new Date(voucher.createdAt).getTime() - 6 * 3600 * 1000;
+                honorarios = await Honorarios.findAll({
+                    where: {
+                        id_medico: voucher.id_medico, estado: 0, id_voucher: null,
+                        updatedAt: { [Op.between]: [new Date(t0 - 120000), new Date(t0 + 120000)] },
+                    },
+                    attributes: ['id', 'id_cuenta', 'total', 'lugar', 'createdAt'], order: [['createdAt', 'ASC']], raw: true,
+                });
+                aproximado = true;
+            }
+            return res.json({ voucher, pacientes: await filasHonorarios(honorarios), aproximado });
+        } catch (error) {
+            console.error(error);
+            return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
+    },
+};
