@@ -118,6 +118,16 @@ async function agruparPorPaciente(cuentas) {
     });
 }
 
+// Cuentas de la fila de la caja a la que pertenece una cuenta (misma estancia): el cobro
+// y el descuento abarcan toda la fila aunque el navegador mande solo una cuenta.
+async function cuentasDeLaFila(id) {
+    const c = await Cuenta.findByPk(id, { attributes: ['id_expediente'] });
+    if (!c) return [id];
+    const abiertas = await Cuenta.findAll({ where: { id_expediente: c.id_expediente, estado: 1 } });
+    const fila = (await agruparPorPaciente(abiertas)).find((f) => f.cuentas.includes(Number(id)));
+    return fila ? fila.cuentas : [id];
+}
+
 // Desde cuando esta pendiente: la fecha de egreso de la estancia en la que se
 // pidio el laboratorio; si el paciente sigue internado, null; si es paciente
 // ambulatorio de laboratorio (sin estancia), hoy.
@@ -331,7 +341,7 @@ module.exports = {
         try {
             // Una fila de la caja puede agrupar varias cuentas (misma estancia).
             const where = form.cuentas?.length ? { id: form.cuentas, estado: 1 }
-                : form.id ? { id: form.id, estado: 1 } : { id_expediente: form.id_expediente, estado: 1 };
+                : form.id ? { id: await cuentasDeLaFila(form.id), estado: 1 } : { id_expediente: form.id_expediente, estado: 1 };
             const cuentas = await Cuenta.findAll({ where, order: [['id', 'ASC']], transaction: t });
             if (form.solicitud_descuento === 2) {
                 const monto = q2(form.descuento);
@@ -391,7 +401,7 @@ module.exports = {
         try {
             const cuentas = await Cuenta.findAll({
                 where: b.cuentas?.length ? { id: b.cuentas, estado: 1 }
-                    : b.id_cuenta ? { id: b.id_cuenta, estado: 1 } : { id_expediente: b.id_expediente, estado: 1 },
+                    : b.id_cuenta ? { id: await cuentasDeLaFila(b.id_cuenta), estado: 1 } : { id_expediente: b.id_expediente, estado: 1 },
                 order: [['id', 'ASC']],
                 transaction: t,
                 lock: t.LOCK.UPDATE,
