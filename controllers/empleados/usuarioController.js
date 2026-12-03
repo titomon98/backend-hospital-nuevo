@@ -112,6 +112,9 @@ module.exports = {
 
     update (req, res) {
         let form = req.body.form
+        if (!form || !form.id || !form.user || !form.password || !form.userType?.id) {
+            return res.status(400).json({ msg: 'Usuario, contraseña y tipo de usuario son requeridos' })
+        }
         var salt = bcrypt.genSaltSync(10);
         var hash = bcrypt.hashSync(form.password, salt);
         Usuario.update(
