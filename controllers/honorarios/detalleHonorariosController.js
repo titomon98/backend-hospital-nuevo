@@ -41,6 +41,10 @@ module.exports = {
     if (isNaN(idMedico)) {
       return res.status(400).json({ msg: 'El id_medico debe ser un número entero' });
     }
+    const monto = Number(req.body.total);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      return res.status(400).json({ msg: 'El honorario debe ser un monto mayor a cero' });
+    }
     
     const cuentas = await Cuenta.findAll({
       where: {
@@ -60,7 +64,7 @@ module.exports = {
     }
     const id_cuenta = cuentaSeleccionada.dataValues.id
     let totalCuenta = cuentaSeleccionada.dataValues.total || 0;
-    let nuevoTotal = (parseFloat(totalCuenta) + parseFloat(req.body.total))
+    let nuevoTotal = (parseFloat(totalCuenta) + monto)
 
     const datos = {
       id_medico: idMedico,
@@ -68,7 +72,7 @@ module.exports = {
       estado: 1,
       lugar: req.body.lugar,
       descripcion: req.body.descripcion || null,
-      total: req.body.total,
+      total: monto,
       createdAt: restarHoras(new Date(), 0),
       updatedAt: restarHoras(new Date(), 0),
       created_by: req.user?.user ?? req.body.user

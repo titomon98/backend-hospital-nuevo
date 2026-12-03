@@ -874,9 +874,9 @@ module.exports = {
                 MovimientoMedicamentos.findAll({ where: { id_cuenta }, include: [{ model: Medicamento, attributes: [...catalogo, 'anestesico', 'controlado'], include: [pres] }], order: [['createdAt', 'ASC']] }),
                 MovimientoQuirurgico.findAll({ where: { id_cuenta }, include: [{ model: Quirurgico, attributes: catalogo, include: [pres] }, { model: db.paquetes, attributes: ['nombre', 'total'] }], order: [['createdAt', 'ASC']] }),
                 MovimientoComun.findAll({ where: { id_cuenta }, include: [{ model: Comun, attributes: catalogo, include: [pres] }], order: [['createdAt', 'ASC']] }),
-                Consumo.findAll({ where: { id_cuenta }, include: [{ model: Servicio, attributes: ['descripcion', 'precio'] }], order: [['createdAt', 'ASC']] }),
+                Consumo.unscoped().findAll({ where: { id_cuenta }, include: [{ model: Servicio, attributes: ['descripcion', 'precio'] }], order: [['createdAt', 'ASC']] }),
                 SalaOperaciones.findAll({ where: { id_cuenta }, include: [{ model: Categoria, attributes: ['categoria'] }], order: [['createdAt', 'ASC']] }),
-                Honorario.findAll({ where: { id_cuenta }, include: [{ model: Medico, attributes: ['nombre'] }], order: [['createdAt', 'ASC']] }),
+                Honorario.unscoped().findAll({ where: { id_cuenta }, include: [{ model: Medico, attributes: ['nombre'] }], order: [['createdAt', 'ASC']] }),
                 DetalleHabitaciones.findAll({ where: { id_cuenta }, include: [{ model: Habitaciones, attributes: ['numero', 'tipo', 'costo_diario', 'costo_ambulatorio', 'costo_estudio_de_sueno', 'costo_quimioterapia'] }], order: [['ingreso', 'ASC']] }),
                 Examenes.findAll({
                     include: [{ model: Cuenta_Lab, required: true, where: { id_expediente: id }, attributes: ['id', 'estado', 'total_pagado'] }, { model: ExamenAlmacenado, attributes: ['nombre', 'precio_normal', 'precio_sobrecargo'] }, { model: db.encargados, attributes: ['nombres', 'apellidos'] }],

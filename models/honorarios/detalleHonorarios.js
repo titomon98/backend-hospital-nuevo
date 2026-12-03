@@ -1,5 +1,5 @@
 'use strict';
-const { Model } = require('sequelize');
+const { Model, Op } = require('sequelize');
 
 module.exports = (sequelize, DataTypes) => {
   class detalle_honorarios extends Model {
@@ -67,6 +67,9 @@ module.exports = (sequelize, DataTypes) => {
     sequelize,
     modelName: 'detalle_honorarios',
     timestamps: false,
+    // Honorarios eliminados (estado 100) no salen en cortes, cuentas ni vouchers.
+    // Para verlos (auditoria) usar .unscoped().
+    defaultScope: { where: { estado: { [Op.ne]: 100 } } },
   });
   return detalle_honorarios;
 };
