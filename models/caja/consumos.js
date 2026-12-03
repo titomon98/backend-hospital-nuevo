@@ -48,6 +48,9 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'consumos',
+    // Servicios eliminados (estado 0) no cuentan en ninguna cuenta, total ni PDF.
+    // Para verlos (historial de Control de servicios) usar Consumo.unscoped().
+    defaultScope: { where: { estado: 1 } },
   });
   return consumo;
 };

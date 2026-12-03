@@ -425,7 +425,7 @@ module.exports = {
                 ] }
                 : {};
 
-            const data = await Consumo.findAndCountAll({
+            const data = await Consumo.unscoped().findAndCountAll({
                 include: [
                     {
                         model: Cuenta,
@@ -478,9 +478,13 @@ module.exports = {
     // Elimina (desactiva) un servicio cargado. No hay inventario que reponer; al
     // quedar estado=0 deja de sumar en los totales (que se calculan en vivo).
     async deactivateControl (req, res) {
+        if (![1, 3].includes(Number(req.user?.id_tipo_usuario))) {
+            return res.status(403).json({ msg: 'Solo Gerencia o Administración pueden eliminar servicios' });
+        }
         try {
-            const id = req.body.delete.id;
-            const responsable = req.body.delete.responsable;
+            const id = req.body.delete?.id;
+            if (!id) return res.status(400).json({ msg: 'Falta el servicio' });
+            const responsable = req.user?.user ?? req.body.delete.responsable;
             const consumo = await Consumo.findByPk(id);
             if (!consumo) return res.status(404).send('El servicio no existe');
             consumo.estado = 0;
