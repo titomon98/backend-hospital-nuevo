@@ -1042,12 +1042,12 @@ module.exports = {
             .catch(error => console.log(error))
         }
         else {
+            // Editar datos de un expediente completo: no cambia su estado ni su primer ingreso.
             Expediente.update(
             { 
                 nombres: form.nombre,
                 apellidos: form.apellidos,
                 expediente: form.expediente,
-                primer_ingreso: today,
                 casada: form.casada,
                 nacimiento: form.nacimiento,
                 cui: form.cui,
@@ -1060,7 +1060,6 @@ module.exports = {
                 cui_encargado: form.cui_encargado,
                 parentesco_encargado: form.parentesco_encargado,
                 edad_encargado: form.edad_encargado,
-                estado: 1, 
                 estado_civil: form.estado_civil,
                 profesion: form.profesion,
                 nombre_padre: form.nombre_padre,
