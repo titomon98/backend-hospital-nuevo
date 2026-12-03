@@ -909,8 +909,12 @@ module.exports = {
     update (req, res) {
         let form = req.body.form
         const today = new Date();
+        // CUI opcional (menores de edad): vacio se guarda ''. Solo un CUI real sirve
+        // para unir un expediente incompleto con uno existente.
+        form.cui = String(form.cui ?? '').trim()
+        const cuiReal = form.cui !== '' && Number(form.cui) !== 0
         if(form.expediente==='EXPEDIENTE INCOMPLETO'){
-            Expediente.findAndCountAll({
+            (cuiReal ? Expediente.findAndCountAll({
                 where: {
                     cui: {
                         [Op.eq]: form.cui,
@@ -919,7 +923,7 @@ module.exports = {
                         [Op.notLike]: form.id
                     }
                 }
-            })
+            }) : Promise.resolve({ count: 0, rows: [] }))
             .then(result => {
                 if(result.count >= 1){
                     Expediente.update(

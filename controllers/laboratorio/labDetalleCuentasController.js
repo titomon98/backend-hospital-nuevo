@@ -191,6 +191,7 @@ module.exports = {
             res.send([
                 ...viejos.map((d) => ({ Descripcion: d.Descripcion, costo: d.costo, createdAt: fechaGT(d.createdAt) })),
                 ...examenes.map((e) => ({
+                    id_examen: e.id,
                     Descripcion: ((e.examenes_almacenado || {}).nombre || 'Examen') + (e.externo ? ' (externo)' : ''),
                     costo: 'Q' + (parseFloat(e.total) || 0).toFixed(2),
                     createdAt: fechaGT(e.createdAt)

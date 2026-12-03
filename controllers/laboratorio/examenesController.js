@@ -689,6 +689,8 @@ module.exports = {
       }
   },
 
+  // Quita un examen mal ingresado de una cuenta de laboratorio aun sin cobrar y
+  // descuenta su precio del total y del pendiente. Sin examenes, la cuenta se borra.
   async eliminarExamen(req, res) {
     const { id, id_cuenta } = req.body;
 
@@ -696,31 +698,40 @@ module.exports = {
       return res.status(400).json({ msg: 'Los parámetros id e id_cuenta son requeridos.' });
     }
 
+    const t = await db.sequelize.transaction();
     try {
-      const examen = await Examenes.findOne({ where: { id } });
-
+      const examen = await Examenes.findOne({ where: { id, id_cuenta }, transaction: t });
       if (!examen) {
+        await t.rollback();
         return res.status(404).json({ msg: 'No se encontró el examen a eliminar.' });
       }
-
-      if (parseFloat(examen.pagado) != 0) {
+      const cuenta = await Cuenta.findByPk(id_cuenta, { transaction: t, lock: t.LOCK.UPDATE });
+      if (parseFloat(examen.pagado) != 0 || !cuenta || Number(cuenta.estado) !== 1) {
+        await t.rollback();
         return res.status(400).json({ msg: 'No se puede eliminar el estudio porque ya tiene un pago registrado.' });
       }
 
-      await examen.destroy();
+      await examen.destroy({ transaction: t });
 
-      const examenesRestantes = await Examenes.count({
-        where: { id_cuenta: id_cuenta }
-      });
-
+      const examenesRestantes = await Examenes.count({ where: { id_cuenta }, transaction: t });
       let cuentaEliminada = false;
       if (examenesRestantes === 0) {
-        await Cuenta.destroy({ where: { id: id_cuenta } });
+        await cuenta.destroy({ transaction: t });
         cuentaEliminada = true;
+      } else {
+        const precio = parseFloat(examen.total) || 0;
+        const r2 = (n) => Math.round(n * 100) / 100;
+        await cuenta.update({
+          total: r2(Math.max(0, (parseFloat(cuenta.total) || 0) - precio)),
+          pendiente_de_pago: r2(Math.max(0, (parseFloat(cuenta.pendiente_de_pago) || 0) - precio)),
+          updated_by: req.user?.user ?? req.body.user,
+        }, { transaction: t });
       }
 
+      await t.commit();
       res.send({ msg: 'Estudio eliminado correctamente', cuentaEliminada });
     } catch (error) {
+      await t.rollback();
       console.error('Error al eliminar el examen:', error);
       return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
     }
