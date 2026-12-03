@@ -85,7 +85,10 @@ async function filasHonorarios(pacientes) {
 module.exports = {
     async create(req, res) {
         let form = req.body
-        console.log (form)
+        // Q0 es valido (honorarios de cortesia); negativo nunca.
+        if (!Number.isFinite(Number(form.cantidad)) || Number(form.cantidad) < 0) {
+            return res.status(400).json({ msg: 'La cantidad del voucher no puede ser negativa' });
+        }
         const restarHoras = (fecha, horas) => {
             let nuevaFecha = new Date(fecha);
             nuevaFecha.setHours(nuevaFecha.getHours() - horas);
