@@ -1942,20 +1942,6 @@ module.exports = {
             const today = restarHoras(new Date(), 6);
             const id_expediente = req.body.id;
 
-            // Fecha/hora del reingreso: si vienen del formulario (reingreso con
-            // asignacion de habitacion) se usan; si no, la hora GT-6 del servidor
-            // (Guatemala no observa horario de verano).
-            let fechaIngreso, horaIngreso;
-            if (req.body.fecha && req.body.hora) {
-                fechaIngreso = req.body.fecha;
-                horaIngreso = req.body.hora;
-            } else {
-                const gt = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Guatemala' }));
-                const pad = (n) => String(n).padStart(2, '0');
-                fechaIngreso = `${gt.getFullYear()}-${pad(gt.getMonth() + 1)}-${pad(gt.getDate())}`;
-                horaIngreso = `${pad(gt.getHours())}:${pad(gt.getMinutes())}:${pad(gt.getSeconds())}`;
-            }
-
             // Obtener la última cuenta (la que ya existe) para saber el área del
             // paciente: si era de emergencia debe volver a emergencia (estado 5),
             // no a hospitalización (estado 1).
@@ -1967,11 +1953,12 @@ module.exports = {
             const estadoReingreso = esEmergencia ? 5 : 1;
             const destinoReingreso = esEmergencia ? 'Emergencia' : 'Hospitalización';
 
-            // Reactivar expediente al área correcta y actualizar la fecha/hora de ingreso.
+            // Reactivar expediente al área correcta. NO se toca fecha/hora_ingreso_reciente:
+            // es la misma estancia y conserva la hora con la que ingresó el paciente.
             // Idempotente: solo reingresa a un paciente que esta fuera del hospital; un
             // segundo clic ya no duplica el reingreso ni el log.
             const [reactivados] = await Expediente.update(
-                { estado: estadoReingreso, solvencia: 0, fecha_ingreso_reciente: fechaIngreso, hora_ingreso_reciente: horaIngreso },
+                { estado: estadoReingreso, solvencia: 0 },
                 { where: { id: id_expediente, estado: { [Op.notIn]: ESTADOS_INTERNADO } } }
             );
             if (!reactivados) {

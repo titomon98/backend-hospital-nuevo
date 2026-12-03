@@ -1218,6 +1218,7 @@ module.exports = {
     // cuenta sin pagar mas reciente del paciente. Gerencia (1), Administracion (3) y
     // medicos internos (11). Si la cuenta ya tiene egreso, su total ya lo incluia y se descuenta.
     async anularDerechoEmergencia(req, res) {
+        if (!req.body.id_expediente) return res.status(400).json({ msg: 'Falta el expediente' });
         if (![1, 3, 11].includes(Number(req.user?.id_tipo_usuario))) {
             return res.status(403).json({ msg: 'Solo Gerencia, Administración o médicos internos pueden anular el derecho de emergencia' });
         }
