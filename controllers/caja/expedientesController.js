@@ -1984,6 +1984,13 @@ module.exports = {
             // la fecha/hora de egreso deben quedar en null.
             if (cuenta) {
                 await cuenta.update({ estado: 1, fecha_egreso: null, hora_egreso: null });
+                // La estancia continua: se reabre la ultima habitacion que el egreso cerro,
+                // para que el tiempo siga corriendo desde el ingreso original.
+                const abierta = await DetalleHabitaciones.findOne({ where: { id_cuenta: cuenta.id, estado: 1, salida: null } });
+                const ultima = abierta ? null : await DetalleHabitaciones.findOne({
+                    where: { id_cuenta: cuenta.id, estado: 1 }, order: [['ingreso', 'DESC']],
+                });
+                if (ultima) await ultima.update({ salida: null, updated_by: req.user?.user ?? req.body.user });
             }
 
             // Buscar la habitación que tenía este paciente

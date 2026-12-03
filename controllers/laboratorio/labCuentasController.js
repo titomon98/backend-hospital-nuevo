@@ -78,13 +78,24 @@ const ESTADOS_DENTRO = [1, 3, 4, 5, 91, 93, 94, 95];
 // createdAt es UTC real; fecha de Guatemala (GMT-6) en YYYY-MM-DD.
 const fechaGT = (d) => new Date(new Date(d).getTime() - 6 * 3600 * 1000).toISOString().slice(0, 10);
 
-function agruparPorPaciente(cuentas) {
+// Estancia de hospital en la que se pidio cada orden de laboratorio (mismo criterio que
+// pendienteDesde). Las ordenes de una misma estancia van en una sola fila y una sola
+// factura; las de laboratorio sin estancia (paciente externo) se cobran por separado.
+async function agruparPorPaciente(cuentas) {
+    const ids = [...new Set(cuentas.map((c) => c.id_expediente).filter(Boolean))];
+    const estancias = ids.length ? await db.cuentas.findAll({
+        where: { id_expediente: ids }, attributes: ['id', 'id_expediente', 'createdAt', 'fecha_egreso'], order: [['createdAt', 'DESC']],
+    }) : [];
+    const estanciaDe = (c) => estancias.find((e) => e.id_expediente === c.id_expediente
+        && new Date(e.createdAt) <= new Date(c.createdAt)
+        && (!e.fecha_egreso || String(e.fecha_egreso).slice(0, 10) >= fechaGT(c.createdAt)));
     const grupos = new Map();
     for (const c of cuentas) {
-        // Cada ingreso a laboratorio es su propia cuenta y se cobra por separado.
-        const g = grupos.get(c.id) || [];
+        const e = estanciaDe(c);
+        const clave = e ? `e${e.id}` : `l${c.id}`;
+        const g = grupos.get(clave) || [];
         g.push(c);
-        grupos.set(c.id, g);
+        grupos.set(clave, g);
     }
     return [...grupos.values()].map((g) => {
         const suma = (campo) => q2(g.reduce((a, c) => a + (parseFloat(c[campo]) || 0), 0));
@@ -133,7 +144,7 @@ async function listarPorPaciente(req, where, conPendienteDesde) {
         order: [['createdAt', 'ASC']],
     });
     const texto = (req.query.search || '').toLowerCase();
-    let filas = agruparPorPaciente(cuentas)
+    let filas = (await agruparPorPaciente(cuentas))
         .filter((f) => !texto || `${f.expediente?.nombres} ${f.expediente?.apellidos} ${f.expediente?.expediente}`.toLowerCase().includes(texto));
     if (conPendienteDesde) filas = filas.filter((f) => f.pendiente_de_pago > 0); // ya pagado: no se cobra
 
@@ -149,9 +160,9 @@ async function listarPorPaciente(req, where, conPendienteDesde) {
         await Promise.all(data.map(async (f) => { f.pendiente_desde = await pendienteDesde(f); }));
     }
     const refs = data.length ? await examenes.findAll({
-        where: { id_cuenta: { [Op.in]: data.map((f) => f.id) } }, attributes: ['id_cuenta', 'referido'],
+        where: { id_cuenta: { [Op.in]: data.flatMap((f) => f.cuentas) } }, attributes: ['id_cuenta', 'referido'],
     }) : [];
-    for (const f of data) f.referido = (refs.find((r) => r.id_cuenta === f.id && r.referido) || {}).referido || '';
+    for (const f of data) f.referido = (refs.find((r) => f.cuentas.includes(r.id_cuenta) && r.referido) || {}).referido || '';
     return { total: filas.length, last_page: Math.ceil(filas.length / limit), current_page: page + 1, from: page, to: Math.ceil(filas.length / limit), data };
 }
 
@@ -318,7 +329,9 @@ module.exports = {
         const form = req.body.form;
         const t = await db.sequelize.transaction();
         try {
-            const where = form.id ? { id: form.id, estado: 1 } : { id_expediente: form.id_expediente, estado: 1 };
+            // Una fila de la caja puede agrupar varias cuentas (misma estancia).
+            const where = form.cuentas?.length ? { id: form.cuentas, estado: 1 }
+                : form.id ? { id: form.id, estado: 1 } : { id_expediente: form.id_expediente, estado: 1 };
             const cuentas = await Cuenta.findAll({ where, order: [['id', 'ASC']], transaction: t });
             if (form.solicitud_descuento === 2) {
                 const monto = q2(form.descuento);
@@ -377,7 +390,8 @@ module.exports = {
         const t = await db.sequelize.transaction();
         try {
             const cuentas = await Cuenta.findAll({
-                where: b.id_cuenta ? { id: b.id_cuenta, estado: 1 } : { id_expediente: b.id_expediente, estado: 1 },
+                where: b.cuentas?.length ? { id: b.cuentas, estado: 1 }
+                    : b.id_cuenta ? { id: b.id_cuenta, estado: 1 } : { id_expediente: b.id_expediente, estado: 1 },
                 order: [['id', 'ASC']],
                 transaction: t,
                 lock: t.LOCK.UPDATE,
