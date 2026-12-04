@@ -131,8 +131,24 @@ module.exports = {
         }
 
         // 2) Cuenta de laboratorio. Todo se cobra, también lo que se envía a otro laboratorio.
+        //    Si el paciente ya tiene una cuenta abierta sin pagos ni descuento en tramite,
+        //    los examenes se agregan ahi (antes cada ingreso abria otra cuenta).
         const totalCuenta = form.total;
-        const cuentaCreada = await Cuenta.create({
+        const abierta = esNuevo ? null : await Cuenta.findOne({
+          where: { id_expediente, estado: 1, total_pagado: 0, solicitud_descuento: 3 },
+          order: [['id', 'DESC']],
+          transaction: t,
+          lock: t.LOCK.UPDATE,
+        });
+        if (abierta) {
+          const suma = parseFloat(totalCuenta) || 0;
+          await abierta.update({
+            total: (parseFloat(abierta.total) || 0) + suma,
+            pendiente_de_pago: (parseFloat(abierta.pendiente_de_pago) || 0) + suma,
+            updated_by: usuario,
+          }, { transaction: t });
+        }
+        const cuentaCreada = abierta || await Cuenta.create({
           numero: 1,
           total: totalCuenta,
           estado: 1,
