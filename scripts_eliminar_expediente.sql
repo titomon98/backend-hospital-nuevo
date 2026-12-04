@@ -27,7 +27,7 @@ SET @exp = (SELECT id FROM expedientes WHERE expediente = @num);
 START TRANSACTION;
 DROP TEMPORARY TABLE IF EXISTS _c; CREATE TEMPORARY TABLE _c AS SELECT id FROM cuentas WHERE id_expediente = @exp;
 DROP TEMPORARY TABLE IF EXISTS _l; CREATE TEMPORARY TABLE _l AS SELECT id FROM lab_cuentas WHERE id_expediente = @exp;
-DROP TEMPORARY TABLE IF EXISTS _e; CREATE TEMPORARY TABLE _e AS SELECT id FROM examenes_realizados WHERE id_cuenta IN (SELECT id FROM _c) OR id_lab_cuentas IN (SELECT id FROM _l);
+DROP TEMPORARY TABLE IF EXISTS _e; CREATE TEMPORARY TABLE _e AS SELECT id FROM examenes_realizados WHERE id_lab_cuentas IN (SELECT id FROM _l); -- id_cuenta aqui es la cuenta de LABORATORIO, no la de hospital
 
 -- Auditoria
 INSERT INTO logs_eliminacion_pacientes (id_expediente, id_cuenta, numero_expediente, nombre_paciente, area, motivo, total_cuenta, tenia_consumos, created_by, createdAt, updatedAt)
