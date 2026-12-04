@@ -91,7 +91,8 @@ module.exports = {
         const response = getPagingData(data, page, limit);
 
         console.log('response: '+JSON.stringify(response))
-        res.send({total:response.totalItems,last_page:response.totalPages,from:response.currentPage,to:response.totalPages,data:response.referido});
+        // current_page lo necesita la paginacion (sin el salian "NaN"); from/to son filas.
+        res.send({total:response.totalItems,last_page:response.totalPages,current_page:page+1,from:response.totalItems ? offset+1 : 0,to:offset+response.referido.length,data:response.referido});
         })
         .catch(err => {
             res.status(500).send({
@@ -201,7 +202,8 @@ module.exports = {
         const response = getPagingData(data, page, limit);
 
         console.log('response: '+JSON.stringify(response))
-        res.send({total:response.totalItems,last_page:response.totalPages,from:response.currentPage,to:response.totalPages,data:response.referido});
+        // current_page lo necesita la paginacion (sin el salian "NaN"); from/to son filas.
+        res.send({total:response.totalItems,last_page:response.totalPages,current_page:page+1,from:response.totalItems ? offset+1 : 0,to:offset+response.referido.length,data:response.referido});
         })
         .catch(err => {
             res.status(500).send({
