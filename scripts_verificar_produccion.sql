@@ -1,0 +1,7 @@
+-- Que scripts ya estan aplicados (1 = aplicado, 0 = falta correrlo). Solo lectura.
+SELECT 'scripts_una_habitacion.sql (paso 3)' script, COUNT(*) > 0 aplicado FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'detalle_habitaciones' AND INDEX_NAME = 'uq_una_habitacion_abierta'
+UNION ALL SELECT 'scripts_cierre_caja_validacion.sql', COUNT(*) > 0 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cierres_caja' AND COLUMN_NAME = 'fecha_validacion'
+UNION ALL SELECT 'scripts_fecha_cobro.sql', COUNT(*) > 0 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cuentas' AND COLUMN_NAME = 'fecha_cobro'
+UNION ALL SELECT 'scripts_voucher_reimprimir.sql', COUNT(*) = 2 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'detalle_honorarios' AND COLUMN_NAME = 'id_voucher') OR (TABLE_NAME = 'voucher_honorarios' AND COLUMN_NAME = 'observaciones'))
+UNION ALL SELECT 'scripts_contenido_text.sql', COUNT(*) = 3 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'contenido' AND DATA_TYPE = 'text' AND TABLE_NAME IN ('recetas', 'evoluciones', 'ordenes')
+UNION ALL SELECT 'scripts_tablas_cambios.sql', COUNT(*) = 4 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('cambios_precios_farmacias', 'cambios_existencia_farmacias', 'cambios_dias_asuetos', 'cambios_precio_laboratorios');
