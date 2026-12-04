@@ -16,7 +16,7 @@ module.exports = (sequelize, DataTypes) => {
   };
   orden.init({
     contenido: {
-      type: DataTypes.STRING,
+      type: DataTypes.TEXT, // recetas/indicaciones largas (antes VARCHAR 255)
       allowNull: false
     },
     estado: {
