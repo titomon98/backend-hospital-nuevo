@@ -274,7 +274,7 @@ module.exports = {
       const totalCuentaActualizado = parseFloat(cuenta.total) + diferencia;
 
       await Promise.all([
-        detalle.update({ total: nuevoTotal, updated_by: updated_by || null }),
+        detalle.update({ total: nuevoTotal, updated_by: req.user?.user ?? updated_by ?? null }),
         cuenta.update({ total: totalCuentaActualizado })
       ]);
 
