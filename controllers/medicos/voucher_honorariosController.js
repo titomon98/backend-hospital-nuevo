@@ -98,6 +98,10 @@ module.exports = {
         const efectivo = parseFloat(form.pago_efectivo) || 0;
         const transfHospital = parseFloat(form.pago_transferencia_hospital) || 0;
         const transfPaciente = parseFloat(form.pago_transferencia_paciente) || 0;
+        // Lo entregado debe ser exactamente lo seleccionado (al centavo).
+        if (Math.round((efectivo + transfHospital + transfPaciente) * 100) !== Math.round(Number(form.cantidad) * 100)) {
+            return res.status(400).json({ msg: 'El total entregado debe ser igual a la cantidad seleccionada.' });
+        }
         const datos = {
             id_medico: form.medico.id,
             nombre_medico: form.medico.nombre,
