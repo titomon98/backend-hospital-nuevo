@@ -1,6 +1,6 @@
 'use strict'
 // Acceso por turnos (hora de Guatemala, GMT-6 sin horario de verano).
-//  - Enfermeras auxiliares (10) y Medicos internos (11): turno 24x48. Entran a las 7:00 del
+//  - Enfermeras auxiliares (10) y Medicos internos (11): turno 24x48. Entran a las 7:00 (desde 6:45 con tolerancia) del
 //    dia de turno y salen a las 9:00 del dia siguiente; se repite cada 3 dias.
 //    usuarios.turno_referencia = un dia (YYYY-MM-DD) en que su turno empezo. Sin referencia = sin restriccion.
 //  - Enfermera profesional (9): lunes a viernes 7:00-16:00, sabado 7:00-13:00.
@@ -10,6 +10,8 @@ const PROFESIONAL = 9;
 const H = 3600e3;
 const DIA = 24 * H;
 const GT = 6 * H;
+const TOLERANCIA = 15; // minutos antes de la entrada en que ya puede iniciar sesion
+const ENTRADA = 7 * 60 - TOLERANCIA;
 
 // null = sin restriccion; 0 = fuera de turno; si no, fin del turno en ms (epoch).
 function finDeTurno(usuario, ahora = Date.now()) {
@@ -21,14 +23,14 @@ function finDeTurno(usuario, ahora = Date.now()) {
 
     if (TURNO_24X48.includes(tipo) && usuario.turno_referencia) {
         const d = diasDeCiclo(usuario.turno_referencia, dia);
-        if (d === 0 && min >= 7 * 60) return a(9, 1);
+        if (d === 0 && min >= ENTRADA) return a(9, 1);
         if (d === 1 && min < 9 * 60) return a(9);
         return 0;
     }
     if (tipo === PROFESIONAL) {
         const semana = new Date(gt).getUTCDay();
         const sale = semana >= 1 && semana <= 5 ? 16 : semana === 6 ? 13 : 0;
-        return sale && min >= 7 * 60 && min < sale * 60 ? a(sale) : 0;
+        return sale && min >= ENTRADA && min < sale * 60 ? a(sale) : 0;
     }
     return null;
 }
@@ -49,7 +51,8 @@ if (require.main === module) {
     const assert = require('assert');
     const t = (s) => Date.parse(s + '-06:00'); // hora GT
     const u = { id_tipo_usuario: 11, turno_referencia: '2026-12-04' };
-    assert.strictEqual(finDeTurno(u, t('2026-12-04T06:59')), 0);
+    assert.strictEqual(finDeTurno(u, t('2026-12-04T06:44')), 0);
+    assert.strictEqual(finDeTurno(u, t('2026-12-04T06:45')), t('2026-12-05T09:00')); // 15 min de tolerancia
     assert.strictEqual(finDeTurno(u, t('2026-12-04T07:00')), t('2026-12-05T09:00'));
     assert.strictEqual(finDeTurno(u, t('2026-12-05T08:59')), t('2026-12-05T09:00'));
     assert.strictEqual(finDeTurno(u, t('2026-12-05T09:00')), 0);
@@ -60,6 +63,8 @@ if (require.main === module) {
     assert.strictEqual(finDeTurno(u, t('2026-12-03T08:00')), 0);
     assert.strictEqual(finDeTurno({ id_tipo_usuario: 10 }, t('2026-12-06T03:00')), null);
     const p = { id_tipo_usuario: 9 };
+    assert.strictEqual(finDeTurno(p, t('2026-12-04T06:44')), 0);
+    assert.strictEqual(finDeTurno(p, t('2026-12-04T06:45')), t('2026-12-04T16:00'));
     assert.strictEqual(finDeTurno(p, t('2026-12-04T15:59')), t('2026-12-04T16:00')); // viernes
     assert.strictEqual(finDeTurno(p, t('2026-12-04T16:00')), 0);
     assert.strictEqual(finDeTurno(p, t('2026-12-05T12:00')), t('2026-12-05T13:00')); // sabado
