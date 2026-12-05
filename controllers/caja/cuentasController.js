@@ -192,6 +192,8 @@ async function cortesDelDia(fecha) {
         plain.total_honorarios = parseFloat(honorarios).toFixed(2);
         plain.total_laboratorio = parseFloat(laboratorio).toFixed(2);
         plain.total_hospital = totalHospital.toFixed(2);
+        // Descuento validado (ya rebajado de lo cobrado): mismo tope que desgloseDe.
+        plain.total_descuento = Math.min(montoDescuento(plain), Math.max(0, (parseFloat(plain.total) || 0) - parseFloat(honorarios))).toFixed(2);
 
         // Categoría del paciente para el corte. Se usa el campo cuentas.tipo_paciente
         // (guardado al asignar habitación / reingreso / emergencia). Para cuentas
