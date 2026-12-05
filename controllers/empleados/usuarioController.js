@@ -25,7 +25,8 @@ module.exports = {
 
         Usuario.create(datos)
         .then(usuario => {
-        res.send(usuario);
+        const { password, ...sinPassword } = usuario.get({ plain: true });
+        res.send(sinPassword);
 
         })
         .catch(err => {
@@ -77,6 +78,7 @@ module.exports = {
         // var condition = busqueda ? { [Op.or]: [{ user: { [Op.like]: `%${busqueda}%` } }] } : null ;
 
         Usuario.findAndCountAll({
+            attributes: { exclude: ['password'] },
             include: [
                 {
                     model: Tipo,
@@ -106,7 +108,7 @@ module.exports = {
     find (req, res) {
         const id = req.params.id;
 
-        return Usuario.findByPk(id)
+        return Usuario.findByPk(id, { attributes: { exclude: ['password'] } })
         .then(usuario => res.status(200).send(usuario))
         .catch(error => res.status(400).send(error))
     },
