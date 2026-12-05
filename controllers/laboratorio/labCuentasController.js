@@ -30,7 +30,7 @@ async function conExamenesYCobrador(rows) {
     const [exs, pagos] = await Promise.all([
         examenes.findAll({
             where: { id_lab_cuentas: ids, estado: { [Op.ne]: 4 } },
-            attributes: ['id_lab_cuentas', 'total', 'externo', 'nombre_factura', 'nit', 'comision', 'referido'],
+            attributes: ['id_lab_cuentas', 'total', 'externo', 'comision_porcentaje', 'nombre_factura', 'nit', 'comision', 'referido'],
             include: [{ model: db.examenes_almacenados, attributes: ['nombre'] }],
         }),
         detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by', 'createdAt'], order: [['id', 'ASC']] }),
@@ -44,6 +44,7 @@ async function conExamenesYCobrador(rows) {
         const plain = c.toJSON ? c.toJSON() : c;
         const detalle = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => ({
             nombre: (e.examenes_almacenado || {}).nombre || '', total: e.total, externo: !!e.externo,
+            comision_porcentaje: parseFloat(e.comision_porcentaje) || 0,
         }));
         const lista = detalle.map((e) => e.nombre).filter(Boolean);
         // Nombre y NIT de factura capturados al registrar los examenes (el primero que los tenga).
