@@ -7,6 +7,9 @@ const Op = db.Sequelize.Op;
 const bcrypt = require('bcryptjs')
 const { TURNO_24X48, diasDeCiclo, hoyGT, fechaGT } = require('../../utils/turnos');
 // Dia del ciclo 24x48 de hoy -> respuesta a '¿cuando entro?' (y su desfase en dias).
+// El indice uq_usuarios_user impide repetir el nombre de usuario (sin distinguir mayusculas).
+const USUARIO_REPETIDO = { message: 'Ese nombre de usuario ya existe. Elija otro.', msg: 'Ese nombre de usuario ya existe. Elija otro.' };
+const esRepetido = (err) => err && err.name === 'SequelizeUniqueConstraintError';
 const GRUPOS = { 0: 'hoy', 1: 'ayer', 2: 'manana' };
 const DESFASE = { ayer: -1, hoy: 0, manana: 1 };
 
@@ -16,7 +19,7 @@ module.exports = {
         var salt = bcrypt.genSaltSync(10);
         var hash = bcrypt.hashSync(form.password, salt);
         const datos = {
-            user: form.user,
+            user: String(form.user || '').trim(),
             password: hash,
             estado: 1,
             id_tipo_usuario: form.userType.id,
@@ -34,6 +37,7 @@ module.exports = {
 
         })
         .catch(err => {
+        if (esRepetido(err)) return res.status(409).json(USUARIO_REPETIDO);
         res.status(500).send({
             message:
             err.message || "Ocurrió un error"
@@ -126,7 +130,7 @@ module.exports = {
         var hash = bcrypt.hashSync(form.password, salt);
         Usuario.update(
             { 
-                user: form.user,
+                user: String(form.user).trim(),
                 password: hash,
                 id_tipo_usuario: form.userType.id
             },
@@ -135,7 +139,7 @@ module.exports = {
             } }
         )
         .then(usuario => res.status(200).send('El registro ha sido actualizado'))
-        .catch(error => res.status(400).send(error))
+        .catch(error => esRepetido(error) ? res.status(409).json(USUARIO_REPETIDO) : res.status(400).send(error))
     },
 
     activate (req, res) {
