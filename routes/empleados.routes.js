@@ -64,4 +64,6 @@ module.exports = (router) => {
     router.put('/user/activate', userController.activate);
     router.put('/user/deactivate', userController.deactivate);
     router.get('/user/getSearch', userController.getSearch);
+    router.get('/user/turnos', userController.turnos);
+    router.put('/user/turnos', userController.guardarTurnos);
 }

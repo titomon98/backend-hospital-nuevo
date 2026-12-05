@@ -5,6 +5,10 @@ const Usuario = db.usuarios;
 const Tipo = db.tipo_usuarios;
 const Op = db.Sequelize.Op;
 const bcrypt = require('bcryptjs')
+const { TURNO_24X48, diasDeCiclo, hoyGT, fechaGT } = require('../../utils/turnos');
+// Dia del ciclo 24x48 de hoy -> respuesta a '¿cuando entro?' (y su desfase en dias).
+const GRUPOS = { 0: 'hoy', 1: 'ayer', 2: 'manana' };
+const DESFASE = { ayer: -1, hoy: 0, manana: 1 };
 
 module.exports = {
     create(req, res) {
@@ -143,6 +147,42 @@ module.exports = {
         )
         .then(usuario => res.status(200).send('El registro ha sido activado'))
         .catch(error => res.status(400).send(error))
+    },
+
+    // Turnos 24x48: usuarios activos que los llevan y cuando entraron (ayer / hoy / mañana).
+    async turnos (req, res) {
+        try {
+            const usuarios = await Usuario.findAll({
+                where: { id_tipo_usuario: TURNO_24X48, estado: 1 },
+                attributes: ['id', 'user', 'nombre', 'apellidos', 'turno_referencia'],
+                include: [{ model: Tipo, attributes: ['nombre'] }],
+                order: [['id_tipo_usuario', 'ASC'], ['nombre', 'ASC']]
+            });
+            const hoy = hoyGT();
+            res.json(usuarios.map((u) => ({ ...u.get({ plain: true }),
+                grupo: u.turno_referencia ? GRUPOS[diasDeCiclo(u.turno_referencia, hoy)] : null })));
+        } catch (error) {
+            console.log(error);
+            res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
+    },
+
+    // Guarda [{ id, grupo: 'ayer' | 'hoy' | 'manana' | null }]: la referencia es el dia en que entro.
+    async guardarTurnos (req, res) {
+        try {
+            const lista = Array.isArray(req.body.turnos) ? req.body.turnos : [];
+            await db.sequelize.transaction(async (t) => {
+                for (const { id, grupo } of lista) {
+                    const turno_referencia = grupo in DESFASE ? fechaGT(DESFASE[grupo]) : null;
+                    await Usuario.update({ turno_referencia },
+                        { where: { id, id_tipo_usuario: TURNO_24X48 }, transaction: t });
+                }
+            });
+            res.send('Turnos guardados');
+        } catch (error) {
+            console.log(error);
+            res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
     },
 
     deactivate (req, res) {

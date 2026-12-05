@@ -3,6 +3,7 @@ const db = require("../models");
 const Usuario = db.usuarios;
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs')
+const { finDeTurno } = require('../utils/turnos');
 
 
 module.exports = {
@@ -23,6 +24,15 @@ module.exports = {
             //El bcrypt en npm tiene 10 rondas
             if (usuario && (await bcrypt.compare(password, usuario.password))) {
                 
+                if (Number(usuario.estado) !== 1) {
+                    return res.status(403).json({ message: "Usuario deshabilitado en este momento" });
+                }
+                // Turnos: fuera de turno no entra; dentro, la sesion vence al terminar el turno.
+                const fin = finDeTurno(usuario);
+                if (fin === 0) {
+                    return res.status(403).json({ message: "Fuera de su turno: no puede iniciar sesión en este horario" });
+                }
+                const expira = fin ? Math.max(60, Math.min(2 * 3600, Math.floor((fin - Date.now()) / 1000))) : "2h";
                 // Solo lo mínimo para identificar y autorizar. La instancia
                 // completa incluía el hash de la contraseña, y el payload de un
                 // JWT viaja legible hacia el cliente.
@@ -34,7 +44,7 @@ module.exports = {
                     },
                     process.env.JWT_SECRET,
                     {
-                        expiresIn: "2h",
+                        expiresIn: expira,
                     }
                 );
 

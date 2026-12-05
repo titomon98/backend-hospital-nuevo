@@ -48,6 +48,10 @@ module.exports = (sequelize, DataTypes) => {
     },
     id_medico: {
       type: DataTypes.INTEGER
+    },
+    // Turno 24x48: un dia en que su turno empezo (7:00). Ver utils/turnos.js.
+    turno_referencia: {
+      type: DataTypes.DATEONLY
     }
   }, {
     sequelize,
