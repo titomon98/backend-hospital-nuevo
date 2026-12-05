@@ -76,6 +76,8 @@ async function cerrarHospitalTrasLaboratorio(idLabCuenta) {
 const q2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const METODOS = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia'];
 const ESTADOS_DENTRO = [1, 3, 4, 5, 91, 93, 94, 95];
+// Expediente internado: igual que estadosExcluidos de cuentasController.listNoPay (hospital).
+const INTERNADO = [1, 3, 4, 5];
 // createdAt es UTC real; fecha de Guatemala (GMT-6) en YYYY-MM-DD.
 const fechaGT = (d) => new Date(new Date(d).getTime() - 6 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -157,7 +159,9 @@ async function listarPorPaciente(req, where, conPendienteDesde) {
     const texto = (req.query.search || '').toLowerCase();
     let filas = (await agruparPorPaciente(cuentas))
         .filter((f) => !texto || `${f.expediente?.nombres} ${f.expediente?.apellidos} ${f.expediente?.expediente}`.toLowerCase().includes(texto));
-    if (conPendienteDesde) filas = filas.filter((f) => f.pendiente_de_pago > 0); // ya pagado: no se cobra
+    // Ya pagado: no se cobra. Paciente aun internado (mismo criterio que las cuentas por
+    // cobrar del hospital): todavia no se cobra; aparece al egresar.
+    if (conPendienteDesde) filas = filas.filter((f) => f.pendiente_de_pago > 0 && !(f.expediente && INTERNADO.includes(Number(f.expediente.estado))));
 
     const campo = { 'expediente.nombres': (f) => f.expediente?.nombres || '', 'expediente.apellidos': (f) => f.expediente?.apellidos || '',
         total: (f) => f.total, pendiente_de_pago: (f) => f.pendiente_de_pago }[req.query.criterio] || ((f) => new Date(f.ultimaOrden).getTime());
