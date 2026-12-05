@@ -628,6 +628,7 @@ module.exports = {
               'referido',
               'pagado',
               'por_pagar',
+              'created_by',
               'createdAt'
             ]
           });
@@ -646,6 +647,7 @@ module.exports = {
             por_pagar: item.por_pagar,
             nombre_examen: item.examenes_almacenado?.nombre || 'Sin Examen',
             fecha_hora: item.createdAt,
+            created_by: item.created_by,
             id_cuenta: cta.id, // Puedes incluir también el id de la cuenta si te sirve
           }));
 
@@ -653,6 +655,11 @@ module.exports = {
           dataResponse.push(...examenesFormateados);
         }
 
+        // Quien registro cada examen: nombre y apellidos del usuario (created_by guarda el usuario).
+        const users = [...new Set(dataResponse.map((e) => e.created_by).filter(Boolean))];
+        const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
+          .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
+        dataResponse.forEach((e) => { e.registrado_por = e.created_by ? (nombres[e.created_by] || e.created_by) : ''; });
         res.send(dataResponse);
       } catch (error) {
         console.log(error);
