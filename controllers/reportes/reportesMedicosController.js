@@ -8,15 +8,46 @@ const HonorariosPagados = db.voucher_honorarios
 const Cuentas = db.cuentas
 const Expedientes = db.expedientes
 const Medicos = db.medicos;
+// Rango de fechas sin conversion de zona: fecha_creacion (voucher) y updatedAt de honorarios
+// ya estan en hora GT; con { [Op.between]: [...] } Sequelize les sumaria 6 horas.
+const entreGT = (columna, desde, hasta) => Sequelize.where(Sequelize.col(columna), { [Op.between]: [`${desde} 00:00:00`, `${hasta} 23:59:59`] });
 module.exports = {
     async reporteHonorarios(req, res) {
-      const { fechaInicio, fechaFin } = req.query;
+      const { fechaInicio, fechaFin, porCobro } = req.query;
       try {
+        // porCobro=1 (corte de honorarios de caja):
+        //  - Pagado: honorarios cuyo voucher se hizo en el periodo (salen el dia del voucher).
+        //  - Sin pagar: honorarios de las cuentas cobradas en el dia que aun no tienen voucher.
+        let deCobro = null;
+        if (porCobro === '1') {
+            const { cortesDelDia } = require('../caja/cuentasController');
+            const ids = (await cortesDelDia(fechaInicio)).map((c) => c.id).filter(Boolean);
+            const vouchers = (await HonorariosPagados.findAll({
+                where: entreGT('fecha_creacion', fechaInicio, fechaFin),
+                attributes: ['id'], raw: true,
+            })).map((v) => v.id);
+            const campos = ['id', 'id_cuenta', 'id_medico', 'estado', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'];
+            const [sinVoucher, conVoucher] = await Promise.all([
+                ids.length ? HonorariosMedicos.findAll({ where: { id_cuenta: ids, estado: 1 }, attributes: campos }) : [],
+                HonorariosMedicos.findAll({
+                    where: {
+                        estado: 0,
+                        [Op.or]: [
+                            ...(vouchers.length ? [{ id_voucher: vouchers }] : []),
+                            // pagados antes de que se guardara id_voucher: por fecha del pago (hora GT)
+                            { [Op.and]: [{ id_voucher: null }, entreGT('detalle_honorarios.updatedAt', fechaInicio, fechaFin)] },
+                        ],
+                    },
+                    attributes: campos,
+                }),
+            ]);
+            deCobro = sinVoucher.concat(conVoucher);
+        }
         // Dias del corte en hora de Guatemala. createdAt esta en UTC real (+6h); el
         // pago (voucher) guarda updatedAt ya en hora GT.
         const inicioUTC = new Date(`${fechaInicio}T06:00:00Z`);
         const finUTC = new Date(new Date(`${fechaFin}T06:00:00Z`).getTime() + 24 * 3600 * 1000 - 1000);
-        const honorarios = await HonorariosMedicos.findAll({
+        const honorarios = deCobro || await HonorariosMedicos.findAll({
             where: {
                 [Op.or]: [
                     // ingresados en el periodo
@@ -32,7 +63,8 @@ module.exports = {
         // corte de su dia de ingreso sale como sin pagar; asi el dinero cuenta una sola vez.
         const pagoDesde = new Date(`${fechaInicio}T00:00:00Z`).getTime();
         const pagoHasta = new Date(`${fechaFin}T23:59:59Z`).getTime();
-        const pagadoEnPeriodo = (h) => Number(h.estado) === 0 && new Date(h.updatedAt).getTime() >= pagoDesde && new Date(h.updatedAt).getTime() <= pagoHasta;
+        const enPeriodo = (h) => new Date(h.updatedAt).getTime() >= pagoDesde && new Date(h.updatedAt).getTime() <= pagoHasta;
+        const pagadoEnPeriodo = (h) => Number(h.estado) === 0 && (!!deCobro || enPeriodo(h));
 
         const idsCuentas = honorarios.map((item) => item.id_cuenta);
         const cuentas = await Cuentas.findAll({
@@ -123,14 +155,7 @@ module.exports = {
         // Resumen de pagos del día: desglose por vía de pago de los vouchers
         // emitidos en la fecha, más el total aún pendiente de pago.
         const vouchersDia = await HonorariosPagados.findAll({
-            where: {
-                fecha_creacion: {
-                    [Op.between]: [
-                        `${fechaInicio} 00:00:00`,
-                        `${fechaFin} 23:59:59`,
-                    ],
-                },
-            },
+            where: entreGT('fecha_creacion', fechaInicio, fechaFin),
             attributes: ['pago_efectivo', 'pago_transferencia_hospital'],
             raw: true,
         });
