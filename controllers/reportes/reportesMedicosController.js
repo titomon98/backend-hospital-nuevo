@@ -15,33 +15,17 @@ module.exports = {
     async reporteHonorarios(req, res) {
       const { fechaInicio, fechaFin, porCobro } = req.query;
       try {
-        // porCobro=1 (corte de honorarios de caja):
-        //  - Pagado: honorarios cuyo voucher se hizo en el periodo (salen el dia del voucher).
-        //  - Sin pagar: honorarios de las cuentas cobradas en el dia que aun no tienen voucher.
+        // porCobro=1 (corte de honorarios de caja): los honorarios de las cuentas cobradas
+        // (facturadas) en el dia, los mismos que suman el "Por total". Se quedan en ese dia
+        // aunque el voucher se haga otro dia; Pagado = ya tiene voucher (de cualquier fecha).
         let deCobro = null;
         if (porCobro === '1') {
             const { cortesDelDia } = require('../caja/cuentasController');
             const ids = (await cortesDelDia(fechaInicio)).map((c) => c.id).filter(Boolean);
-            const vouchers = (await HonorariosPagados.findAll({
-                where: entreGT('fecha_creacion', fechaInicio, fechaFin),
-                attributes: ['id'], raw: true,
-            })).map((v) => v.id);
-            const campos = ['id', 'id_cuenta', 'id_medico', 'estado', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'];
-            const [sinVoucher, conVoucher] = await Promise.all([
-                ids.length ? HonorariosMedicos.findAll({ where: { id_cuenta: ids, estado: 1 }, attributes: campos }) : [],
-                HonorariosMedicos.findAll({
-                    where: {
-                        estado: 0,
-                        [Op.or]: [
-                            ...(vouchers.length ? [{ id_voucher: vouchers }] : []),
-                            // pagados antes de que se guardara id_voucher: por fecha del pago (hora GT)
-                            { [Op.and]: [{ id_voucher: null }, entreGT('detalle_honorarios.updatedAt', fechaInicio, fechaFin)] },
-                        ],
-                    },
-                    attributes: campos,
-                }),
-            ]);
-            deCobro = sinVoucher.concat(conVoucher);
+            deCobro = ids.length ? await HonorariosMedicos.findAll({
+                where: { id_cuenta: ids, estado: { [Op.ne]: 100 } },
+                attributes: ['id', 'id_cuenta', 'id_medico', 'estado', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'],
+            }) : [];
         }
         // Dias del corte en hora de Guatemala. createdAt esta en UTC real (+6h); el
         // pago (voucher) guarda updatedAt ya en hora GT.
