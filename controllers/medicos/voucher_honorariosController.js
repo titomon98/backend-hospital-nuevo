@@ -8,6 +8,21 @@ const tipoPago = db.detalle_pago_cuentas
 const Expedientes = db.expedientes
 const VoucherHonorarios = db.voucher_honorarios;
 const Op = db.Sequelize.Op;
+const { diaCorteDeUtc } = require('../../utils/corteCaja');
+
+// Fecha de pago del voucher = dia del corte en que se cobro (facturo) la cuenta de sus
+// honorarios, aunque el voucher se haga despues. Si son de varios dias, el mas reciente;
+// si ninguna cuenta esta cobrada aun, hoy (hora GT).
+async function fechaDePago(idsHonorarios, t) {
+    const hon = await Honorarios.findAll({ where: { id: idsHonorarios }, attributes: ['id_cuenta'], raw: true, transaction: t });
+    const cuentas = await Cuentas.findAll({
+        where: { id: [...new Set(hon.map((h) => h.id_cuenta))], estado: 0 },
+        attributes: ['fecha_cobro', 'updatedAt'], raw: true, transaction: t,
+    });
+    const dias = cuentas.map((c) => diaCorteDeUtc(c.fecha_cobro || c.updatedAt)).sort();
+    const dia = dias.length ? dias[dias.length - 1] : new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
+    return new Date(`${dia}T12:00:00Z`); // mediodia: la columna DATE guarda ese dia sin importar la zona
+}
 
 // Filas del voucher (paciente, expediente, tipo de pago, fecha, total) a partir de detalle_honorarios.
 async function filasHonorarios(pacientes) {
@@ -128,6 +143,7 @@ module.exports = {
                 await t.rollback();
                 return res.status(409).json({ msg: 'Seleccione al menos un honorario a pagar.' });
             }
+            datos.fecha_creacion = await fechaDePago(ids, t);
             const voucher = await VoucherHonorarios.create(datos, { transaction: t });
             const [pagados] = await Honorarios.update(
                 { estado: 0, id_voucher: voucher.id, updatedAt: restarHoras(new Date(), 6) },
