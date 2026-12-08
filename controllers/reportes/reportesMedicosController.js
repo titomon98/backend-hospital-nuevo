@@ -11,6 +11,27 @@ const Medicos = db.medicos;
 // Rango de fechas sin conversion de zona: fecha_creacion (voucher) y updatedAt de honorarios
 // ya estan en hora GT; con { [Op.between]: [...] } Sequelize les sumaria 6 horas.
 const entreGT = (columna, desde, hasta) => Sequelize.where(Sequelize.col(columna), { [Op.between]: [`${desde} 00:00:00`, `${hasta} 23:59:59`] });
+
+// Reparte cada honorario pagado entre las vias de pago de su voucher (proporcional al
+// desglose). Asi el "Total entregado" cuadra con los honorarios pagados del listado.
+// Sin voucher o sin desglose (pagos viejos) se cuenta como efectivo.
+const repartirPorVoucher = (pagados, vouchers) => {
+    const porId = new Map(vouchers.map((v) => [v.id, v]));
+    const r = { efectivo: 0, transferenciaMedico: 0, transferenciaPaciente: 0 };
+    pagados.forEach((h) => {
+        const monto = parseFloat(h.total) || 0;
+        const v = porId.get(h.id_voucher) || {};
+        const ef = parseFloat(v.pago_efectivo) || 0;
+        const th = parseFloat(v.pago_transferencia_hospital) || 0;
+        const tp = parseFloat(v.pago_transferencia_paciente) || 0;
+        const tot = ef + th + tp;
+        if (!tot) { r.efectivo += monto; return; }
+        r.efectivo += monto * ef / tot;
+        r.transferenciaMedico += monto * th / tot;
+        r.transferenciaPaciente += monto * tp / tot;
+    });
+    return r;
+};
 module.exports = {
     async reporteHonorarios(req, res) {
       const { fechaInicio, fechaFin, porCobro } = req.query;
@@ -24,7 +45,7 @@ module.exports = {
             const ids = (await cortesDelDia(fechaInicio)).map((c) => c.id).filter(Boolean);
             deCobro = ids.length ? await HonorariosMedicos.findAll({
                 where: { id_cuenta: ids, estado: { [Op.ne]: 100 } },
-                attributes: ['id', 'id_cuenta', 'id_medico', 'estado', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'],
+                attributes: ['id', 'id_cuenta', 'id_medico', 'estado', 'id_voucher', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'],
             }) : [];
         }
         // Dias del corte en hora de Guatemala. createdAt esta en UTC real (+6h); el
@@ -136,18 +157,34 @@ module.exports = {
         const sinPagarOrdenado = groupAndSortByMedico(sinPagar);
         const pagadosOrdenado = groupAndSortByMedico(pagados);
 
-        // Resumen de pagos del día: desglose por vía de pago de los vouchers
-        // emitidos en la fecha, más el total aún pendiente de pago.
-        const vouchersDia = await HonorariosPagados.findAll({
-            where: entreGT('fecha_creacion', fechaInicio, fechaFin),
-            attributes: ['pago_efectivo', 'pago_transferencia_hospital'],
-            raw: true,
-        });
-        const resumenPagos = {
-            efectivo: vouchersDia.reduce((s, v) => s + (parseFloat(v.pago_efectivo) || 0), 0),
-            transferenciaMedico: vouchersDia.reduce((s, v) => s + (parseFloat(v.pago_transferencia_hospital) || 0), 0),
-            totalPendiente: sinPagar.reduce((s, h) => s + (h.total_honorario || 0), 0),
-        };
+        // Resumen de pagos: desglose por vía de pago más el total aún pendiente.
+        // Corte de caja (porCobro): de los mismos honorarios pagados del listado.
+        // Si no, de los vouchers emitidos en la fecha.
+        const totalPendiente = sinPagar.reduce((s, h) => s + (h.total_honorario || 0), 0);
+        let resumenPagos;
+        if (deCobro) {
+            const pagadosCobro = deCobro.filter((h) => Number(h.estado) === 0);
+            const idsVoucher = [...new Set(pagadosCobro.map((h) => h.id_voucher).filter(Boolean))];
+            const vouchers = idsVoucher.length ? await HonorariosPagados.findAll({
+                where: { id: idsVoucher },
+                attributes: ['id', 'pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente'],
+                raw: true,
+            }) : [];
+            resumenPagos = { ...repartirPorVoucher(pagadosCobro, vouchers), totalPendiente };
+        } else {
+            const vouchersDia = await HonorariosPagados.findAll({
+                where: entreGT('fecha_creacion', fechaInicio, fechaFin),
+                attributes: ['pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente'],
+                raw: true,
+            });
+            const suma = (c) => vouchersDia.reduce((s, v) => s + (parseFloat(v[c]) || 0), 0);
+            resumenPagos = {
+                efectivo: suma('pago_efectivo'),
+                transferenciaMedico: suma('pago_transferencia_hospital'),
+                transferenciaPaciente: suma('pago_transferencia_paciente'),
+                totalPendiente,
+            };
+        }
 
         res.json({
             sinPagar: sinPagarOrdenado,
