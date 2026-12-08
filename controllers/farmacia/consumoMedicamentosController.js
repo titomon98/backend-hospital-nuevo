@@ -8,7 +8,7 @@ const Cuenta = db.cuentas;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
 const moment = require('moment');
-const { agruparConsumos } = require('../../utils/agruparConsumos');
+const { ordenarConsumos } = require('../../utils/ordenarConsumos');
 const { crearPedidoAutomatico } = require('../enfermeria/pedidosController');
 
 module.exports = {
@@ -74,7 +74,7 @@ module.exports = {
           const response = getPagingData(data, page, limit);
       
           // --- Formatear fechas ---
-          const formattedData = await agruparConsumos(data.rows.map(item => {
+          const formattedData = await ordenarConsumos(data.rows.map(item => {
             const plainItem = item.get({ plain: true });
             // 📘 Formatear cantidad: quitar .00 o .0 si no hay decimales significativos
             if (plainItem.cantidad !== undefined && plainItem.cantidad !== null) {
@@ -103,7 +103,7 @@ module.exports = {
       
           // --- Respuesta final ---
           res.json({
-            total: formattedData.length,
+            total: response.totalItems,
             per_page: limit,
             last_page: response.totalPages,
             current_page: response.currentPage,
@@ -182,7 +182,7 @@ module.exports = {
     
         const response = getPagingData(data, page, limit);
     
-        const formattedData = await agruparConsumos(data.rows.map(item => {
+        const formattedData = await ordenarConsumos(data.rows.map(item => {
           const plainItem = item.get({ plain: true });
           if (plainItem.cantidad !== undefined && plainItem.cantidad !== null) {
             const parsed = parseFloat(plainItem.cantidad);
@@ -210,7 +210,7 @@ module.exports = {
     
         // --- Respuesta final ---
         res.json({
-          total: formattedData.length,
+          total: response.totalItems,
           per_page: limit,
           last_page: response.totalPages,
           current_page: response.currentPage,
