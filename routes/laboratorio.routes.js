@@ -26,6 +26,7 @@ module.exports = (router) => {
     router.get('/examenesAlmacenadosBuscar/getSearch', examenesRealizadosController.getsearchExaAlmacenadosBuscar);
     router.put('/Examenes_realizados/update', examenesRealizadosController.update);
     router.delete('/examenes/eliminarExamen', examenesRealizadosController.eliminarExamen);
+    router.put('/examenes/revisar', examenesRealizadosController.revisar);
 
     //Detalle Examen Realizado
     router.get('/detalleExamenRealizado/list', detalleExamenRealizado.list);

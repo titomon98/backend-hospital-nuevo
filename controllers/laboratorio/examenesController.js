@@ -629,7 +629,11 @@ module.exports = {
               'pagado',
               'por_pagar',
               'created_by',
-              'createdAt'
+              'createdAt',
+              'estado',
+              'revision',
+              'revisado_por',
+              'revisado_at'
             ]
           });
           // Mapeamos los resultados de cada examen y los agregamos al arreglo general
@@ -649,6 +653,10 @@ module.exports = {
             referido: item.referido,
             fecha_hora: item.createdAt,
             created_by: item.created_by,
+            estado: item.estado,
+            revision: item.revision,
+            revisado_por: item.revisado_por,
+            revisado_at: item.revisado_at,
             id_cuenta: cta.id, // Puedes incluir también el id de la cuenta si te sirve
           }));
 
@@ -657,10 +665,13 @@ module.exports = {
         }
 
         // Quien registro cada examen: nombre y apellidos del usuario (created_by guarda el usuario).
-        const users = [...new Set(dataResponse.map((e) => e.created_by).filter(Boolean))];
+        const users = [...new Set(dataResponse.flatMap((e) => [e.created_by, e.revisado_por]).filter(Boolean))];
         const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
           .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
-        dataResponse.forEach((e) => { e.registrado_por = e.created_by ? (nombres[e.created_by] || e.created_by) : ''; });
+        dataResponse.forEach((e) => {
+          e.registrado_por = e.created_by ? (nombres[e.created_by] || e.created_by) : '';
+          if (e.revisado_por) e.revisado_por = nombres[e.revisado_por] || e.revisado_por;
+        });
         res.send(dataResponse);
       } catch (error) {
         console.log(error);
@@ -742,7 +753,7 @@ module.exports = {
       if (examenesRestantes === 0) {
         await cuenta.destroy({ transaction: t });
         cuentaEliminada = true;
-      } else {
+      } else if (Number(examen.estado) !== 4) { // anulado: ya se descontó de la cuenta
         const precio = parseFloat(examen.total) || 0;
         const r2 = (n) => Math.round(n * 100) / 100;
         await cuenta.update({
@@ -757,6 +768,57 @@ module.exports = {
     } catch (error) {
       await t.rollback();
       console.error('Error al eliminar el examen:', error);
+      return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+    }
+  },
+
+  // Enfermera graduada (rol 9) o Gerencia confirma si el examen ingresado es el correcto.
+  // Incorrecto: se anula (estado 4, sale del cobro y del laboratorio) y se descuenta de
+  // la cuenta de laboratorio; hay que ingresar el examen correcto.
+  async revisar(req, res) {
+    const { id, revision } = req.body;
+    if (![1, 9].includes(Number(req.user?.id_tipo_usuario))) {
+      return res.status(403).json({ msg: 'Solo la enfermera graduada puede revisar exámenes.' });
+    }
+    if (!id || !['correcto', 'incorrecto'].includes(revision)) {
+      return res.status(400).json({ msg: 'Datos de revisión inválidos.' });
+    }
+    const usuario = req.user.user;
+    const t = await db.sequelize.transaction();
+    try {
+      const examen = await Examenes.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!examen) {
+        await t.rollback();
+        return res.status(404).json({ msg: 'No se encontró el examen.' });
+      }
+      if (examen.revision) {
+        await t.rollback();
+        return res.status(400).json({ msg: 'El examen ya fue revisado.' });
+      }
+      const cambios = { revision, revisado_por: usuario, revisado_at: new Date(), updated_by: usuario };
+      if (revision === 'incorrecto') {
+        const cuenta = await Cuenta.findByPk(examen.id_cuenta, { transaction: t, lock: t.LOCK.UPDATE });
+        if (parseFloat(examen.pagado) !== 0 || !cuenta || Number(cuenta.estado) !== 1) {
+          await t.rollback();
+          return res.status(400).json({ msg: 'No se puede marcar como incorrecto: la cuenta de laboratorio ya tiene pagos o está cerrada.' });
+        }
+        if (Number(examen.estado) !== 4) {
+          const precio = parseFloat(examen.total) || 0;
+          const r2 = (n) => Math.round(n * 100) / 100;
+          await cuenta.update({
+            total: r2(Math.max(0, (parseFloat(cuenta.total) || 0) - precio)),
+            pendiente_de_pago: r2(Math.max(0, (parseFloat(cuenta.pendiente_de_pago) || 0) - precio)),
+            updated_by: usuario,
+          }, { transaction: t });
+        }
+        cambios.estado = 4;
+      }
+      await examen.update(cambios, { transaction: t });
+      await t.commit();
+      return res.send({ msg: revision === 'incorrecto' ? 'Examen marcado como incorrecto. Ingrese el examen correcto.' : 'Examen confirmado.' });
+    } catch (error) {
+      await t.rollback();
+      console.error('Error al revisar el examen:', error);
       return res.status(500).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
     }
   }

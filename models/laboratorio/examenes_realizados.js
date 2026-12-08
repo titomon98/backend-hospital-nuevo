@@ -119,6 +119,16 @@ module.exports = (sequelize, DataTypes) => {
     nota: {
       type: DataTypes.STRING,
     },
+    // Revisión de la enfermera graduada: 'correcto' | 'incorrecto' (null = sin revisar).
+    revision: {
+      type: DataTypes.STRING(20),
+    },
+    revisado_por: {
+      type: DataTypes.STRING,
+    },
+    revisado_at: {
+      type: DataTypes.DATE,
+    },
   }, {
     sequelize,
     modelName: 'examenes_realizados',
