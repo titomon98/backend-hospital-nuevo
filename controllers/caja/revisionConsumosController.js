@@ -155,17 +155,17 @@ module.exports = {
                 db.detalle_consumo_medicamentos.findAll({
                     where: { id_cuenta, estado: 1, ...filtroArea },
                     include: [{ model: db.medicamentos, attributes: ['nombre', 'anestesico'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
                 }),
                 db.detalle_consumo_quirugicos.findAll({
                     where: { id_cuenta, estado: 1, id_quirurgico: { [Op.ne]: null }, ...filtroArea },
                     include: [{ model: db.quirurgicos, attributes: ['nombre'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
                 }),
                 db.detalle_consumo_comunes.findAll({
                     where: { id_cuenta, estado: 1, ...filtroArea },
                     include: [{ model: db.comunes, attributes: ['nombre'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
                 })
             ]);
             // "administrado en": el area viene embebida en la descripcion como
@@ -186,17 +186,24 @@ module.exports = {
                     cantidad: p.cantidad,
                     precio_venta: p.precio_venta,
                     reviewed_by: p.reviewed_by,
-                    inconsistente: p.inconsistente
+                    inconsistente: p.inconsistente,
+                    created_by: p.created_by
                 };
             });
             const rubroMed = (p) => (p.medicamento && p.medicamento.anestesico === 0) ? 'anestesico' : 'medicamento';
             const medicamentos = armar(med, 'medicamento', 'medicamento', rubroMed);
-            return res.json([
+            const lista = [
                 ...medicamentos.filter(m => m.rubro === 'medicamento'),
                 ...medicamentos.filter(m => m.rubro === 'anestesico'),
                 ...armar(qui, 'quirurgico', 'quirurgico', () => 'quirurgico'),
                 ...armar(com, 'comun', 'comune', () => 'comun')
-            ]);
+            ];
+            // Quien ingreso cada consumo: nombre y apellidos del usuario (created_by guarda el usuario).
+            const users = [...new Set(lista.map(c => c.created_by).filter(Boolean))];
+            const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
+                .map(u => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
+            lista.forEach(c => { c.ingresado_por = c.created_by ? (nombres[c.created_by] || c.created_by) : ''; });
+            return res.json(lista);
         } catch (error) {
             console.log(error);
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
