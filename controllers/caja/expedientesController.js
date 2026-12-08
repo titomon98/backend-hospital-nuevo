@@ -93,6 +93,28 @@ function filtroTipoPaciente(tipo) {
     return { id: { [tipo === 'ambulatorios' ? Op.in : Op.notIn]: ambulatorios } };
 }
 
+// Caja -> Expedientes (?area=emergencia|hospitalizacion). Emergencia = está en emergencia
+// ahora (5/95) o, si no está internado en otra área, todas sus habitaciones fueron de
+// Emergencia (mismo criterio que el historial del panel de administración).
+const ESTADOS_EMERGENCIA = [5, 95];
+const ESTADOS_OTRA_AREA = [1, 3, 4, 91, 93, 94];
+function filtroAreaCaja(area) {
+    if (area !== 'emergencia' && area !== 'hospitalizacion') return {};
+    const soloEmergencia = db.sequelize.literal(`(SELECT c.id_expediente FROM cuentas c
+        JOIN detalle_habitaciones dh ON dh.id_cuenta = c.id
+        GROUP BY c.id_expediente
+        HAVING SUM(COALESCE(dh.tipo_habitacion, '') <> 'Emergencia') = 0)`);
+    return area === 'emergencia'
+        ? { [Op.or]: [
+            { estado: { [Op.in]: ESTADOS_EMERGENCIA } },
+            { estado: { [Op.notIn]: ESTADOS_OTRA_AREA }, id: { [Op.in]: soloEmergencia } }
+        ] }
+        : { [Op.or]: [
+            { estado: { [Op.in]: ESTADOS_OTRA_AREA } },
+            { estado: { [Op.notIn]: ESTADOS_EMERGENCIA }, id: { [Op.notIn]: soloEmergencia } }
+        ] };
+}
+
 async function clasificarHistorial(req, res, soloEmergencia) {
     const getPagingData = (data, page, limit) => {
         const { count: totalItems, rows: referido } = data;
@@ -715,13 +737,13 @@ module.exports = {
 
         const { limit, offset } = getPagination(page, size);
 
-        var condition = busqueda
-        ? { 
-            [Op.or]: [
-                { nombres: { [Op.like]: `%${busqueda}%` }, estado: { [Sequelize.Op.gte]: 0, [Sequelize.Op.ne]: 11 } }
-            ] 
-            } 
-        : { estado: { [Sequelize.Op.gte]: 0, [Sequelize.Op.ne]: 11 } };
+        const condition = {
+            [Op.and]: [
+                { estado: { [Op.gte]: 0, [Op.ne]: 11 } },
+                busqueda ? { nombres: { [Op.like]: `%${busqueda}%` } } : {},
+                filtroAreaCaja(req.query.area)
+            ]
+        };
 
         Expediente.findAndCountAll({
             include: [
