@@ -1239,8 +1239,11 @@ module.exports = {
                 return res.status(400).json({ msg: `El total ingresado (Q${monto.toFixed(2)}) no concuerda con el total a pagar (Q${pendienteElegido.toFixed(2)}). Se debe pagar todo.` });
             }
 
-            // Reparto del monto por categoria y de los metodos de pago en el mismo orden.
+            // Reparto del monto por categoria. Con por_categoria la cajera indica los metodos
+            // de cada rubro (cada uno debe cuadrar con su pendiente); sin el, los metodos se
+            // reparten en orden (hospital primero, efectivo primero).
             const metodos = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'seguro', 'transferencia'];
+            const porCategoria = req.body.por_categoria;
             const disponible = Object.fromEntries(metodos.map(m => [m, parseFloat(req.body[m]) || 0]));
             let resto = monto;
             const reparto = [];
@@ -1248,13 +1251,22 @@ module.exports = {
                 const aplica = Math.min(resto, antes[c].pendiente);
                 resto -= aplica;
                 if (aplica <= 0) continue;
-                let falta = aplica;
                 const usa = {};
-                for (const m of metodos) {
-                    const v = Math.min(falta, disponible[m]);
-                    usa[m] = +v.toFixed(2);
-                    disponible[m] -= v;
-                    falta -= v;
+                if (porCategoria) {
+                    for (const m of metodos) usa[m] = +(parseFloat((porCategoria[c] || {})[m]) || 0).toFixed(2);
+                    const suma = metodos.reduce((a, m) => a + usa[m], 0);
+                    if (metodos.some(m => usa[m] < 0) || Math.abs(suma - aplica) >= 0.01) {
+                        await t.rollback();
+                        return res.status(400).json({ msg: `Los métodos de ${c === 'hospital' ? 'Hospital' : 'Honorarios'} suman Q${suma.toFixed(2)} y deben sumar Q${aplica.toFixed(2)}.` });
+                    }
+                } else {
+                    let falta = aplica;
+                    for (const m of metodos) {
+                        const v = Math.min(falta, disponible[m]);
+                        usa[m] = +v.toFixed(2);
+                        disponible[m] -= v;
+                        falta -= v;
+                    }
                 }
                 reparto.push({ categoria: c, monto: aplica, usa });
             }
@@ -1274,17 +1286,18 @@ module.exports = {
 
             const despues = await cerrarCuentaSiSolvente(cuenta, t);
 
-            let recargo = parseFloat(req.body.recargoTarjeta) || 0;
+            const recargo = parseFloat(req.body.recargoTarjeta) || 0;
+            // El recargo va en el primer rubro pagado con tarjeta (o en el primero si ninguno).
+            const conTarjeta = reparto.find(r => r.usa.tarjeta > 0) || reparto[0];
             for (const r of reparto) {
                 const detalle = await detallePagoCuentas.create({
                     ...r.usa,
-                    recargoTarjeta: recargo,
+                    recargoTarjeta: r === conTarjeta ? recargo : 0,
                     total: r.monto,
                     tipo: despues.solvente ? 'finiquito' : 'abono',
                     categoria: r.categoria,
                     id_cuenta: id
                 }, { transaction: t });
-                recargo = 0; // el recargo de tarjeta se registra una sola vez
                 // Registro de seguro (igual que en el finiquito clasico).
                 if (r.usa.seguro > 0 && id_seguro) {
                     await Seguro.update({ solvente: 0 }, { where: { id: id_seguro }, transaction: t });
