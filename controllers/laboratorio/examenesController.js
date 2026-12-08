@@ -612,7 +612,7 @@ module.exports = {
               id_lab_cuentas: cta.id
             },
             include: [
-              { model: ExamenAlmacenado, attributes: ['nombre'] },
+              { model: ExamenAlmacenado, attributes: ['nombre', 'tipo_examen'] },
               { model: Encargado, attributes: ['nombres'] }
             ],
             attributes: [
@@ -632,7 +632,6 @@ module.exports = {
               'createdAt'
             ]
           });
-          console.log(examenes)
           // Mapeamos los resultados de cada examen y los agregamos al arreglo general
           const examenesFormateados = examenes.map(item => ({
             id: item.id,
@@ -646,6 +645,8 @@ module.exports = {
             pagado: item.pagado,
             por_pagar: item.por_pagar,
             nombre_examen: item.examenes_almacenado?.nombre || 'Sin Examen',
+            tipo_examen: item.examenes_almacenado?.tipo_examen || '',
+            referido: item.referido,
             fecha_hora: item.createdAt,
             created_by: item.created_by,
             id_cuenta: cta.id, // Puedes incluir también el id de la cuenta si te sirve
