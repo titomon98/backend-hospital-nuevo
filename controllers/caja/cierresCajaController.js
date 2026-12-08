@@ -17,6 +17,9 @@ const AREAS = {
 };
 
 const q2 = (n) => Math.round(n * 100) / 100;
+const GERENCIA = [1];
+// Metodos que se pueden corregir entre si (seguro y recargo de tarjeta quedan igual).
+const EDITABLES = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'transferencia'];
 
 // Dinero cobrado en el corte del dia, por metodo de pago (mismo calculo que el PDF).
 async function totalesDelCorte(area, fecha) {
@@ -136,6 +139,77 @@ module.exports = {
                 const borrados = await Cierre.findAll({ where: { area, fecha: { [Op.in]: dias } }, transaction: t });
                 await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
                 return { dia_corte: diaNuevo, cierres_eliminados: borrados.map((c) => c.fecha) };
+            });
+            res.json(result);
+        } catch (error) {
+            return error400(res, error);
+        }
+    },
+
+    // GET ?id_cuenta (solo Gerencia) -> pagos de la cuenta por rubro y sus correcciones.
+    async pagos(req, res) {
+        try {
+            if (!GERENCIA.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia puede ver y corregir formas de pago' });
+            }
+            const id = req.query.id_cuenta;
+            const cuenta = await db.cuentas.findByPk(id, { include: [{ model: db.expedientes, attributes: ['expediente', 'nombres', 'apellidos'] }] });
+            if (!cuenta) return res.status(404).json({ msg: 'Cuenta no encontrada' });
+            const [pagos, correcciones] = await Promise.all([
+                db.detalle_pago_cuentas.findAll({ where: { id_cuenta: id }, order: [['id', 'ASC']] }),
+                db.correcciones_forma_pago.findAll({ where: { id_cuenta: id }, order: [['id', 'DESC']] })
+            ]);
+            const e = cuenta.expediente || {};
+            res.json({
+                cuenta: {
+                    id: cuenta.id, numero: cuenta.numero, estado: cuenta.estado, total: cuenta.total, total_pagado: cuenta.total_pagado,
+                    expediente: e.expediente, paciente: `${e.nombres || ''} ${e.apellidos || ''}`.trim(),
+                    dia_corte: Number(cuenta.estado) === 0 ? diaCorteDeUtc(cuenta.fecha_cobro || cuenta.updatedAt) : null
+                },
+                pagos,
+                correcciones: correcciones.map((c) => ({ ...c.get({ plain: true }), antes: JSON.parse(c.antes), despues: JSON.parse(c.despues) }))
+            });
+        } catch (error) {
+            return error400(res, error);
+        }
+    },
+
+    // PUT { id_pago, efectivo, tarjeta, deposito, cheque, transferencia, motivo } (solo Gerencia).
+    // Mueve montos entre metodos de un pago: la suma no cambia (seguro y recargo no se tocan).
+    // Queda en la bitacora y el cierre del corte de esa cuenta se elimina para hacerlo de nuevo.
+    async formaPago(req, res) {
+        try {
+            if (!GERENCIA.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia puede corregir formas de pago' });
+            }
+            const motivo = String(req.body.motivo || '').trim();
+            if (motivo.length < 5) return res.status(400).json({ msg: 'Escriba el motivo de la corrección' });
+            const pago = await db.detalle_pago_cuentas.findByPk(req.body.id_pago);
+            if (!pago) return res.status(404).json({ msg: 'Pago no encontrado' });
+
+            const antes = Object.fromEntries(EDITABLES.map((m) => [m, q2(parseFloat(pago[m]) || 0)]));
+            const despues = Object.fromEntries(EDITABLES.map((m) => [m, q2(Number(req.body[m]))]));
+            if (EDITABLES.some((m) => !Number.isFinite(despues[m]) || despues[m] < 0)) {
+                return res.status(400).json({ msg: 'Los montos deben ser números mayores o iguales a 0' });
+            }
+            const suma = (o) => q2(EDITABLES.reduce((a, m) => a + o[m], 0));
+            if (suma(despues) !== suma(antes)) {
+                return res.status(400).json({ msg: `La suma de los métodos debe seguir siendo Q${suma(antes).toFixed(2)} (ingresó Q${suma(despues).toFixed(2)})` });
+            }
+            if (EDITABLES.every((m) => despues[m] === antes[m])) return res.status(400).json({ msg: 'No hay cambios' });
+
+            const cuenta = await db.cuentas.findByPk(pago.id_cuenta);
+            const dia = cuenta && Number(cuenta.estado) === 0 ? diaCorteDeUtc(cuenta.fecha_cobro || cuenta.updatedAt) : null;
+            const user = req.user.user;
+            const result = await db.sequelize.transaction(async (t) => {
+                await pago.update(despues, { transaction: t });
+                await db.correcciones_forma_pago.create({
+                    id_detalle_pago: pago.id, id_cuenta: pago.id_cuenta, antes: JSON.stringify(antes), despues: JSON.stringify(despues),
+                    motivo, created_by: user, updated_by: user
+                }, { transaction: t });
+                const borrados = dia ? await Cierre.findAll({ where: { area: 'hospital', fecha: dia }, transaction: t }) : [];
+                if (borrados.length) await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
+                return { dia_corte: dia, cierres_eliminados: borrados.map((c) => c.fecha) };
             });
             res.json(result);
         } catch (error) {

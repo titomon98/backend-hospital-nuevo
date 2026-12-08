@@ -89,6 +89,8 @@ module.exports = (router) => {
     router.post('/cierresCaja/validar', cierresCajaController.validar);
     router.put('/cierresCaja/fechaCobro', cierresCajaController.fechaCobro);
     router.get('/cierresCaja/list', cierresCajaController.list);
+    router.get('/cierresCaja/pagos', cierresCajaController.pagos);
+    router.put('/cierresCaja/formaPago', cierresCajaController.formaPago);
     router.get('/cuentas/getByAccount', cuentasController.getByAccount);
 
     //Facturas
