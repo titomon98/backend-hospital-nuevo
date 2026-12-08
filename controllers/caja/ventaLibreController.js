@@ -146,6 +146,10 @@ async function cobradasDelDia(fecha) {
         },
         order: [['fecha_cobro', 'ASC']]
     });
+    const facturas = ventas.length ? await db.facturas.findAll({
+        where: { id_venta_libre: ventas.map(v => v.id), estado: 1 }, attributes: ['id_venta_libre', 'numero'], raw: true
+    }) : [];
+    const numeroFactura = new Map(facturas.map(f => [f.id_venta_libre, f.numero]));
     return ventas.map(fila).map(v => ({
         id: `VL-${v.id}`,
         numero: `VL-${v.id}`,
@@ -157,7 +161,7 @@ async function cobradasDelDia(fecha) {
         total_honorarios: '0.00',
         total_laboratorio: '0.00',
         categoria: 'Venta libre',
-        numero_factura: null,
+        numero_factura: numeroFactura.get(v.id) || null,
         createdAt: v.fecha_cobro,
         detalle_pago_cuentas: [{ ...Object.fromEntries(METODOS.map(m => [m, v[m] || 0])), recargoTarjeta: 0, seguro: 0, categoria: 'hospital', total: v.total }]
     }));
@@ -224,7 +228,12 @@ module.exports = {
             const { count, rows } = await Venta.findAndCountAll({
                 include: INCLUDE_COMPRADOR, where, order: [['id', 'DESC']], limit, offset: (page - 1) * limit
             });
-            return res.json({ total: count, data: rows.map(fila) });
+            // Campos de paginacion de vuetable (Caja -> Facturacion).
+            const last_page = Math.max(1, Math.ceil(count / limit));
+            return res.json({
+                total: count, data: rows.map(fila), current_page: page, last_page,
+                from: count ? (page - 1) * limit + 1 : 0, to: Math.min(page * limit, count)
+            });
         } catch (error) {
             console.log(error);
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });

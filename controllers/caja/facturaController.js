@@ -5,13 +5,15 @@ const Facturas = db.facturas;
 const mayus = (v) => String(v ?? '').trim().toUpperCase();
 const ACTIVA = 1, CANCELADA = 0;
 
-// Cuenta de la factura: hospital o laboratorio (el front manda 0 en la que no aplica).
+// Cuenta de la factura: hospital, laboratorio o venta libre (el front manda 0 en la que no aplica).
 // Las facturas viejas guardan NULL en vez de 0, por eso se filtra solo por la que aplica.
 function cuentaDe(q) {
     const hospital = parseInt(q.id_cuenta_hospital) || 0;
     const laboratorio = parseInt(q.id_cuenta_laboratorio ?? q.id_cuenta_laboratoio) || 0;
     if (hospital) return { id_cuenta_hospital: hospital };
     if (laboratorio) return { id_cuenta_laboratorio: laboratorio };
+    const ventaLibre = parseInt(q.id_venta_libre) || 0;
+    if (ventaLibre) return { id_venta_libre: ventaLibre };
     return null;
 }
 
@@ -46,12 +48,13 @@ module.exports = {
                 nombre: mayus(form.nombre),
                 id_cuenta_hospital: form.id_cuenta_hospital,
                 id_cuenta_laboratorio: form.id_cuenta_laboratoio,
+                id_venta_libre: parseInt(form.id_venta_libre) || null,
                 total: form.total,
                 imagen: Array.isArray(form.imagen) ? form.imagen[0] : form.imagen,
                 estado: ACTIVA,
                 fecha: nuevaFecha,
-                // id_usuario guarda el expediente (FK_facturas_expedientes).
-                id_usuario: form.id_usuario,
+                // id_usuario guarda el expediente (FK_facturas_expedientes); venta libre puede no tenerlo.
+                id_usuario: parseInt(form.id_usuario) || null,
                 numero: mayus(form.numero),
                 referencia_factura: form.referencia_factura,
                 created_by: req.user?.user ?? req.body.user,
