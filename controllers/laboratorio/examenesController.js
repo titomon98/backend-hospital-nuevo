@@ -651,6 +651,8 @@ module.exports = {
             nombre_examen: item.examenes_almacenado?.nombre || 'Sin Examen',
             tipo_examen: item.examenes_almacenado?.tipo_examen || '',
             referido: item.referido,
+            // Médico seleccionado al ingresar el examen; si no aplica, el referido.
+            medico: (item.comision && item.comision !== 'NO APLICA') ? item.comision : (item.referido || ''),
             fecha_hora: item.createdAt,
             created_by: item.created_by,
             estado: item.estado,
