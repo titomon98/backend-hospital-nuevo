@@ -154,10 +154,15 @@ module.exports = (router) => {
     router.put('/quirurgico_movimientos/deactivate', quirurgicoMovimientosController.deactivate);
     router.get('/quirurgico_movimientos/getSearch', quirurgicoMovimientosController.getSearch);
 
+    // Historial de Gerencia: consumos de la cuenta en todas las areas menos Emergencia.
+    const sinEmergencia = (handler) => (req, res) => { req.sinEmergencia = true; return handler(req, res); };
+
     //detalle_consumo_medicamentos
     router.post('/detalle_consumo_medicamentos/create', detalle_consumo_medicamentos.create);
-    router.get('/detalle_consumo_medicamentos/list/:id/:area', detalle_consumo_medicamentos.get);
-    router.get('/detalle_consumo_medicamentos/listAnestesicos/:id/:area', detalle_consumo_medicamentos.getAnestesico);
+    router.get('/detalle_consumo_medicamentos/list/:id/:area?', detalle_consumo_medicamentos.get);
+    router.get('/detalle_consumo_medicamentos/listSinEmergencia/:id', sinEmergencia(detalle_consumo_medicamentos.get));
+    router.get('/detalle_consumo_medicamentos/listAnestesicos/:id/:area?', detalle_consumo_medicamentos.getAnestesico);
+    router.get('/detalle_consumo_medicamentos/listSinEmergenciaAnestesicos/:id', sinEmergencia(detalle_consumo_medicamentos.getAnestesico));
     router.get('/detalle_consumo_medicamentos/list', detalle_consumo_medicamentos.list);
     router.get('/detalle_consumo_medicamentos/listAnestesicos', detalle_consumo_medicamentos.listAnestesicos);
     router.put('/detalle_consumo_medicamentos/deactivate', detalle_consumo_medicamentos.deactivate)
@@ -165,14 +170,16 @@ module.exports = (router) => {
 
     //detalle_consumo_quirurgicos
     router.post('/detalle_consumo_quirugicos/create', detalle_consumo_quirugicos.create);
-    router.get('/detalle_consumo_quirugicos/list/:id/:area', detalle_consumo_quirugicos.get);
+    router.get('/detalle_consumo_quirugicos/list/:id/:area?', detalle_consumo_quirugicos.get);
+    router.get('/detalle_consumo_quirugicos/listSinEmergencia/:id', sinEmergencia(detalle_consumo_quirugicos.get));
     router.get('/detalle_consumo_quirugicos/list', detalle_consumo_quirugicos.list);
     router.put('/detalle_consumo_quirurgicos/deactivate', detalle_consumo_quirugicos.deactivate)
     router.put('/detalle_consumo_quirurgicos/review', detalle_consumo_quirugicos.review)
 
     //detalle_consumo_comunes
     router.post('/detalle_consumo_comun/create', detalle_consumo_comunes.create);
-    router.get('/detalle_consumo_comun/list/:id/:area', detalle_consumo_comunes.get);
+    router.get('/detalle_consumo_comun/list/:id/:area?', detalle_consumo_comunes.get);
+    router.get('/detalle_consumo_comun/listSinEmergencia/:id', sinEmergencia(detalle_consumo_comunes.get));
     router.get('/detalle_consumo_comun/list', detalle_consumo_comunes.list);
     router.put('/detalle_consumo_comun/deactivate', detalle_consumo_comunes.deactivate)
     router.put('/detalle_consumo_comun/review', detalle_consumo_comunes.review)

@@ -8,7 +8,7 @@ const Cuenta = db.cuentas;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
 const moment = require('moment');
-const { ordenarConsumos } = require('../../utils/ordenarConsumos');
+const { ordenarConsumos, filtroArea } = require('../../utils/ordenarConsumos');
 const { crearPedidoAutomatico } = require('../enfermeria/pedidosController');
 
 module.exports = {
@@ -51,7 +51,7 @@ module.exports = {
           const condition = {
             [Op.and]: [
               { id_cuenta: id },
-              { descripcion: { [Op.like]: `%${area}%` } },
+              filtroArea(req),
               { estado: { [Op.eq]: 1 } }
             ]
           };
