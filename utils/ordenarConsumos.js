@@ -1,6 +1,10 @@
 'use strict'
-// Consumos de una cuenta para las pestanas de consumos: en orden alfabetico por producto
-// (mismo producto en orden de ingreso) y created_by como nombre y apellidos del usuario.
+// Consumos de una cuenta para las pestanas de consumos, en orden alfabetico por producto.
+// Los NO revisados del mismo producto van en un solo renglon (suma de cantidad y total;
+// id/cantidad_ultimo del mas reciente: eliminar quita ese). Los revisados van uno por uno
+// con quien los reviso. revision: 'pendiente' (rojo), 'incompleto' (amarillo: se reviso
+// con cantidad distinta) o 'completo' (verde). created_by/revisado_por: nombre y apellidos.
+// ponytail: agrupa dentro de la pagina que pide vuetable, no entre paginas.
 const db = require('../models');
 const { Op } = db.Sequelize;
 
@@ -12,13 +16,38 @@ const filtroArea = (req) => (req.sinEmergencia
 
 const nombreDe = (f, prodKey) => (f[prodKey] && f[prodKey].nombre) || f.descripcion || '';
 
+const fmt = (n) => (Number.isInteger(n) ? n.toString() : n.toFixed(2));
+const unicos = (arr) => [...new Set(arr.filter(Boolean))].join(', ');
+
 async function ordenarConsumos(filas, idCol, prodKey) {
-    const users = [...new Set(filas.map((f) => f.created_by).filter(Boolean))];
+    const users = [...new Set(filas.flatMap((f) => [f.created_by, f.reviewed_by]).filter(Boolean))];
     const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
         .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
-    return filas
-        .map((f) => ({ ...f, created_by: f.created_by ? nombres[f.created_by] || f.created_by : '' }))
-        .sort((a, b) => nombreDe(a, prodKey).localeCompare(nombreDe(b, prodKey), 'es', { sensitivity: 'base' }) || a.id - b.id);
+    const nombre = (u) => (u ? nombres[u] || u : '');
+
+    const grupos = new Map();
+    for (const f of filas) {
+        // Cargo de paquete (sin producto) y revisados: renglon propio.
+        const key = f[idCol] && !f.reviewed_by ? `p${f[idCol]}` : `r${f.id}`;
+        if (!grupos.has(key)) grupos.set(key, []);
+        grupos.get(key).push(f);
+    }
+    return [...grupos.values()].map((items) => {
+        items.sort((a, b) => a.id - b.id);
+        const ultimo = items[items.length - 1];
+        const precios = [...new Set(items.map((i) => parseFloat(i.precio_venta)))];
+        return {
+            ...ultimo,
+            cantidad: fmt(items.reduce((a, i) => a + parseFloat(i.cantidad || 0), 0)),
+            cantidad_ultimo: ultimo.cantidad,
+            total: items.reduce((a, i) => a + parseFloat(i.total || 0), 0).toFixed(2),
+            precio_venta: precios.length === 1 ? ultimo.precio_venta : 'Varios',
+            created_by: unicos(items.map((i) => nombre(i.created_by))),
+            revisado_por: nombre(ultimo.reviewed_by),
+            revision: !ultimo.reviewed_by ? 'pendiente' : Number(ultimo.inconsistente) === 1 ? 'incompleto' : 'completo',
+            registros: items.length,
+        };
+    }).sort((a, b) => nombreDe(a, prodKey).localeCompare(nombreDe(b, prodKey), 'es', { sensitivity: 'base' }) || a.id - b.id);
 }
 
 module.exports = { ordenarConsumos, filtroArea };
@@ -27,11 +56,16 @@ if (require.main === module) {
     const assert = require('assert');
     (async () => {
         const r = await ordenarConsumos([
-            { id: 3, medicamento: { nombre: 'ketorolaco' } },
-            { id: 1, medicamento: { nombre: 'Acetaminofen' } },
-            { id: 2, medicamento: { nombre: 'ketorolaco' } },
+            { id: 3, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '1', total: '10.00', precio_venta: '10.00' },
+            { id: 1, id_medicamento: 5, medicamento: { nombre: 'Acetaminofen' }, cantidad: '2', total: '4.00', precio_venta: '2.00', reviewed_by: 'zz', inconsistente: 1 },
+            { id: 2, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '2', total: '24.00', precio_venta: '12.00' },
+            { id: 4, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '1', total: '10.00', precio_venta: '10.00', reviewed_by: 'zz' },
         ], 'id_medicamento', 'medicamento');
-        assert.deepStrictEqual(r.map((x) => x.id), [1, 2, 3]);
+        assert.deepStrictEqual(r.map((x) => [x.id, x.cantidad, x.total, x.precio_venta, x.cantidad_ultimo, x.registros, x.revision]), [
+            [1, '2', '4.00', '2.00', '2', 1, 'incompleto'],
+            [3, '3', '34.00', 'Varios', '1', 2, 'pendiente'],
+            [4, '1', '10.00', '10.00', '1', 1, 'completo'],
+        ]);
         console.log('ordenarConsumos OK');
         await db.sequelize.close();
     })();
