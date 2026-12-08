@@ -499,18 +499,18 @@ module.exports = {
               id: form.habitacion
             }
           });
-        let costo = 0
+        // Igual que reingreso: tarifa diaria salvo ambulatorio / estudio de sueno / quimio
+        // (antes una casilla desmarcada, estudioDeSueno=false, dejaba el costo en 0).
+        let costo = habitacion.costo_diario
         const fechaString = form.fecha + " " + form.hora
         const fecha = new Date(fechaString);
         if (form.tipo_paciente === '1' || form.tipo_paciente === 1) {
             costo = habitacion.costo_ambulatorio
-        } else if (form.tipo_paciente === '0' && form.estudioDeSueno === 0) {
-            costo = habitacion.costo_diario
-        } else if (form.tipo_paciente === '0' && (form.estudioDeSueno === '1' || form.estudioDeSueno === 1)) {
+        } else if (form.estudioDeSueno === '1' || form.estudioDeSueno === 1) {
             costo = habitacion.costo_estudio_de_sueno
-        } else if (form.tipo_paciente === '0' && (form.estudioDeSueno === '2' || form.estudioDeSueno === 2)) {
+        } else if (form.estudioDeSueno === '2' || form.estudioDeSueno === 2) {
             costo = habitacion.costo_quimioterapia
-        }  
+        }
         const createHabitacion = {
             id_cuenta: form.cuenta,
             tipo_habitacion: habitacion.tipo,
@@ -532,7 +532,13 @@ module.exports = {
         })
         if (abierta) {
             if (Number(abierta.id_habitacion) === Number(habitacion.id)) {
-                return res.status(409).json({ msg: `El paciente ya está en la habitación ${habitacion.numero}.` })
+                // Mismo cuarto (p.ej. ingresado desde enfermeria): solo se corrige la tarifa/categoria.
+                if (!costo || Number(abierta.costo_base) === Number(costo)) {
+                    return res.status(409).json({ msg: `El paciente ya está en la habitación ${habitacion.numero}.` })
+                }
+                await abierta.update({ costo_base: costo, updated_by: createHabitacion.created_by })
+                await Cuenta.update({ tipo_paciente: resolverCategoria(form) }, { where: { id: form.cuenta } })
+                return res.send({ msg: 'Tarifa de habitación actualizada' })
             }
             const salida = tiempo.desdeFormulario(form.fecha, form.hora)
             if (salida.getTime() <= tiempo.ingresoDesdeBD(abierta.ingreso).getTime()) {
@@ -631,9 +637,23 @@ module.exports = {
                 solicitud_descuento: 3
             }
             Cuenta.create(datos_cuenta)
-                .then(res=>{
-                    res.update({ numero: res.id });
-                }) 
+                .then(async (cuenta) => {
+                    await cuenta.update({ numero: cuenta.id });
+                    // Primer dia de habitacion desde el ingreso (antes no se creaba y la cuenta salia sin habitacion).
+                    const habitacion = await Habitaciones.findByPk(form.habitacion);
+                    if (!habitacion) return;
+                    await DetalleHabitaciones.create({
+                        id_cuenta: cuenta.id,
+                        tipo_habitacion: habitacion.tipo,
+                        id_habitacion: habitacion.id,
+                        estado: 1,
+                        costo_base: habitacion.costo_diario,
+                        // ingreso en UTC real: fecha/hora del formulario son hora GT (+6h).
+                        ingreso: new Date(tiempo.desdeFormulario(form.fecha, form.hora).getTime() + 6 * 3600e3),
+                        salida: null,
+                        created_by: req.user?.user ?? req.body.user,
+                    });
+                })
                 .catch(err=>
                     console.log(err)
                 )
