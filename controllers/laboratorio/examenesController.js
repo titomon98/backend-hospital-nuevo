@@ -17,11 +17,12 @@ const sinTiposInactivos = async () => {
   return nombres.length ? { [Op.and]: [{ [Op.or]: [{ tipo_examen: null }, { tipo_examen: { [Op.notIn]: nombres } }] }] } : {};
 };
 
-// Precio que paga el paciente: el recargo (sabado tarde / asueto) reemplaza al normal
-// y la comision del laboratorio externo se SUMA encima (Q100 + 20% = Q120).
-const precioCobro = (ea, recargo, pct) => {
+// Precio que paga el paciente: el recargo (sabado tarde / asueto) reemplaza al normal.
+// Ya no se suma la comision del laboratorio externo: laboratorio registra a mano lo que
+// se le paga al otro laboratorio (en honorarios).
+const precioCobro = (ea, recargo) => {
   const base = parseFloat((recargo && ea.precio_sobrecargo) || ea.precio_normal) || 0;
-  return Math.round(base * (1 + (parseFloat(pct) || 0) / 100) * 100) / 100;
+  return Math.round(base * 100) / 100;
 };
 
 // % de comision por nombre de tipo de examen (laboratorio); 0 = propio.
@@ -173,7 +174,7 @@ module.exports = {
             edad: form.edad,
             cui: form.cui,
             comision: comisionNombre,
-            total: precioCobro(examenAlmacenado, recargo, comisionDe(examenAlmacenado)),
+            total: precioCobro(examenAlmacenado, recargo),
             correo: form.correo,
             whatsapp: form.whatsapp,
             numero_muestra: form.numero_muestra,
@@ -182,8 +183,8 @@ module.exports = {
             nit: form.nit,
             id_encargado: form.id_encargado?.id || null,
             pagado: 0,
-            por_pagar: precioCobro(examenAlmacenado, recargo, comisionDe(examenAlmacenado)),
-            comision_porcentaje: comisionDe(examenAlmacenado),
+            por_pagar: precioCobro(examenAlmacenado, recargo),
+            comision_porcentaje: 0, // sin calculo de comision
             externo: esExterno || comisionDe(examenAlmacenado) > 0,
             id_examenes_almacenados: examenAlmacenado.id,
             estado: 1,
@@ -215,14 +216,14 @@ module.exports = {
         Object.assign(condition, await sinTiposInactivos());
       
         
-      const [shouldUseSurcharge, comisionDe] = await Promise.all([usaRecargo(), comisiones()]);
+      const shouldUseSurcharge = await usaRecargo();
 
         try {
           const data = await ExamenAlmacenado.findAll({ where: condition });
           //MODIFICAR PRECIO EN BASE A CONDICIONES
           const modifiedData = data.map((examen) => {
             const examenData = examen.toJSON()
-            examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge, comisionDe(examenData))
+            examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge)
             return examenData
           });
           res.send(modifiedData);
@@ -244,7 +245,7 @@ module.exports = {
       } : { estado: 1 };
       Object.assign(condition, await sinTiposInactivos());
 
-      const [shouldUseSurcharge, comisionDe] = await Promise.all([usaRecargo(), comisiones()]);
+      const shouldUseSurcharge = await usaRecargo();
 
       try {
         const { count, rows: data } = await ExamenAlmacenado.findAndCountAll({ 
@@ -256,7 +257,7 @@ module.exports = {
         //MODIFICAR PRECIO EN BASE A CONDICIONES
         const modifiedData = data.map((examen) => {
           const examenData = examen.toJSON()
-          examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge, comisionDe(examenData))
+          examenData.precio_normal = precioCobro(examenData, shouldUseSurcharge)
           return examenData
         });
             
