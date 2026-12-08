@@ -285,12 +285,12 @@ module.exports = {
             if (response.referido) {
                 const dataResponse = response.referido.map(item => ({
                     id: item.id,
-                    comune_id: item.comune.id,
-                    numero_cuenta: item.cuenta.numero,
-                    nombre_material: item.comune.nombre,
+                    comune_id: item.comune?.id ?? null,
+                    numero_cuenta: item.cuenta?.numero ?? '',
+                    nombre_material: item.comune?.nombre ?? '',
                     cantidad: item.cantidad,
                     fecha_consumo: item.createdAt,
-                    nombre_completo: item.cuenta.expediente.nombres + ' ' + item.cuenta.expediente.apellidos,
+                    nombre_completo: `${item.cuenta?.expediente?.nombres ?? ''} ${item.cuenta?.expediente?.apellidos ?? ''}`.trim(),
                     created_by: item.created_by,
                     updated_by: item.updated_by,
                     reviewed_by: item.reviewed_by,

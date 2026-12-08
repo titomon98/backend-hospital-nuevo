@@ -394,12 +394,12 @@ module.exports = {
             if (response.referido) {
                 const dataResponse = response.referido.map(item => ({
                     id: item.id,
-                    medicamento_id: item.medicamento.id,
-                    numero_cuenta: item.cuenta.numero,
-                    nombre_medicamento: item.medicamento.nombre,
+                    medicamento_id: item.medicamento?.id ?? null,
+                    numero_cuenta: item.cuenta?.numero ?? '',
+                    nombre_medicamento: item.medicamento?.nombre ?? '',
                     cantidad: item.cantidad,
                     fecha_consumo: item.createdAt,
-                    nombre_completo: item.cuenta.expediente.nombres + ' ' + item.cuenta.expediente.apellidos,
+                    nombre_completo: `${item.cuenta?.expediente?.nombres ?? ''} ${item.cuenta?.expediente?.apellidos ?? ''}`.trim(),
                     created_by: item.created_by,
                     updated_by: item.updated_by,
                     reviewed_by: item.reviewed_by,
@@ -480,12 +480,12 @@ module.exports = {
           if (response.referido) {
               const dataResponse = response.referido.map(item => ({
                   id: item.id,
-                  medicamento_id: item.medicamento.id,
-                  numero_cuenta: item.cuenta.numero,
-                  nombre_medicamento: item.medicamento.nombre,
+                  medicamento_id: item.medicamento?.id ?? null,
+                  numero_cuenta: item.cuenta?.numero ?? '',
+                  nombre_medicamento: item.medicamento?.nombre ?? '',
                   cantidad: item.cantidad,
                   fecha_consumo: item.createdAt,
-                  nombre_completo: item.cuenta.expediente.nombres + ' ' + item.cuenta.expediente.apellidos,
+                  nombre_completo: `${item.cuenta?.expediente?.nombres ?? ''} ${item.cuenta?.expediente?.apellidos ?? ''}`.trim(),
                   created_by: item.created_by,
                   updated_by: item.updated_by,
                   reviewed_by: item.reviewed_by,
