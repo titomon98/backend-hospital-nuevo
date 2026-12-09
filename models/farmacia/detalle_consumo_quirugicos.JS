@@ -77,6 +77,9 @@ module.exports = (sequelize, DataTypes) => {
     reviewed_by: {
       type: DataTypes.STRING,
     },
+    reviewed_at: { // cuando se reviso (UTC)
+      type: DataTypes.DATE,
+    },
     inconsistente: {
       type: DataTypes.INTEGER,
     },

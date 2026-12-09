@@ -18,6 +18,8 @@ const nombreDe = (f, prodKey) => (f[prodKey] && f[prodKey].nombre) || f.descripc
 
 const fmt = (n) => (Number.isInteger(n) ? n.toString() : n.toFixed(2));
 const unicos = (arr) => [...new Set(arr.filter(Boolean))].join(', ');
+// 'dd/mm/aaaa hh:mm' en hora de Guatemala.
+const fechaGT = (d) => (d ? new Date(d).toLocaleString('es-GT', { timeZone: 'America/Guatemala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 
 async function ordenarConsumos(filas, idCol, prodKey) {
     const users = [...new Set(filas.flatMap((f) => [f.created_by, f.reviewed_by]).filter(Boolean))];
@@ -43,7 +45,7 @@ async function ordenarConsumos(filas, idCol, prodKey) {
             total: items.reduce((a, i) => a + parseFloat(i.total || 0), 0).toFixed(2),
             precio_venta: precios.length === 1 ? ultimo.precio_venta : 'Varios',
             created_by: unicos(items.map((i) => nombre(i.created_by))),
-            revisado_por: nombre(ultimo.reviewed_by),
+            revisado_por: nombre(ultimo.reviewed_by) + (ultimo.reviewed_at ? ` (${fechaGT(ultimo.reviewed_at)})` : ''),
             revision: !ultimo.reviewed_by ? 'pendiente' : Number(ultimo.inconsistente) === 1 ? 'incompleto' : 'completo',
             registros: items.length,
         };

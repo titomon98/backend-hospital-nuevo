@@ -79,6 +79,7 @@ module.exports = {
                     cantidad: real,
                     total: (real * precio).toFixed(2),
                     reviewed_by: user,
+                    reviewed_at: new Date(),
                     inconsistente: 1
                 }, { transaction: t });
 
@@ -96,7 +97,7 @@ module.exports = {
                     await info.Prod.increment(columna, { by: (registrada - real), where: { id: idProd }, transaction: t });
                 }
             } else {
-                await consumo.update({ reviewed_by: user }, { transaction: t });
+                await consumo.update({ reviewed_by: user, reviewed_at: new Date() }, { transaction: t });
             }
 
             // ¿Todos los consumos de la cuenta confirmados? (se excluyen los cargos
@@ -155,17 +156,17 @@ module.exports = {
                 db.detalle_consumo_medicamentos.findAll({
                     where: { id_cuenta, estado: 1, ...filtroArea },
                     include: [{ model: db.medicamentos, attributes: ['nombre', 'anestesico'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'reviewed_at', 'inconsistente', 'descripcion', 'created_by', 'createdAt']
                 }),
                 db.detalle_consumo_quirugicos.findAll({
                     where: { id_cuenta, estado: 1, id_quirurgico: { [Op.ne]: null }, ...filtroArea },
                     include: [{ model: db.quirurgicos, attributes: ['nombre'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'reviewed_at', 'inconsistente', 'descripcion', 'created_by', 'createdAt']
                 }),
                 db.detalle_consumo_comunes.findAll({
                     where: { id_cuenta, estado: 1, ...filtroArea },
                     include: [{ model: db.comunes, attributes: ['nombre'] }],
-                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'inconsistente', 'descripcion', 'created_by']
+                    attributes: ['id', 'cantidad', 'precio_venta', 'reviewed_by', 'reviewed_at', 'inconsistente', 'descripcion', 'created_by', 'createdAt']
                 })
             ]);
             // "administrado en": el area viene embebida en la descripcion como
@@ -186,8 +187,10 @@ module.exports = {
                     cantidad: p.cantidad,
                     precio_venta: p.precio_venta,
                     reviewed_by: p.reviewed_by,
+                    reviewed_at: p.reviewed_at,
                     inconsistente: p.inconsistente,
-                    created_by: p.created_by
+                    created_by: p.created_by,
+                    createdAt: p.createdAt
                 };
             });
             const rubroMed = (p) => (p.medicamento && p.medicamento.anestesico === 0) ? 'anestesico' : 'medicamento';
@@ -199,10 +202,13 @@ module.exports = {
                 ...armar(com, 'comun', 'comune', () => 'comun')
             ];
             // Quien ingreso cada consumo: nombre y apellidos del usuario (created_by guarda el usuario).
-            const users = [...new Set(lista.map(c => c.created_by).filter(Boolean))];
+            const users = [...new Set(lista.flatMap(c => [c.created_by, c.reviewed_by]).filter(Boolean))];
             const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
                 .map(u => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
-            lista.forEach(c => { c.ingresado_por = c.created_by ? (nombres[c.created_by] || c.created_by) : ''; });
+            lista.forEach(c => {
+                c.ingresado_por = c.created_by ? (nombres[c.created_by] || c.created_by) : '';
+                c.revisado_por = c.reviewed_by ? (nombres[c.reviewed_by] || c.reviewed_by) : '';
+            });
             return res.json(lista);
         } catch (error) {
             console.log(error);
