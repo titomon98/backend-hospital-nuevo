@@ -58,7 +58,7 @@ module.exports = {
           { model: Habitaciones, attributes: ['numero'], required: false },
           {
             model: Cuenta,
-            attributes: ['id', 'numero'],
+            attributes: ['id', 'numero', 'fecha_egreso', 'hora_egreso'],
             required: true,
             include: [{
               model: Expediente,
@@ -71,13 +71,14 @@ module.exports = {
         order: [['ingreso', 'ASC']]
       });
 
-      // Un paciente (cuenta) sale UNA vez aunque haya cambiado de cuarto; se listan
-      // todos los cuartos. ingreso = estancia mas temprana; egreso = salida mas reciente
-      // (vacio si sigue en alguna estancia abierta). Area = la de su ultima estancia.
+      // Un paciente sale UNA vez aunque haya cambiado de cuarto o de cuenta; se listan
+      // todos los cuartos. ingreso = estancia mas temprana. egreso = el de su ultima
+      // cuenta (fecha_egreso + hora_egreso, hora GT); si no tiene, la salida mas reciente
+      // de sus estancias (vacio si sigue en alguna abierta). Area = la de su ultima estancia.
       const mapa = new Map();
       filas.forEach(f => {
         const p = f.get({ plain: true });
-        const key = p.cuenta.id;
+        const key = p.cuenta.expediente.id;
         const exp = p.cuenta.expediente || {};
         if (!mapa.has(key)) {
           mapa.set(key, {
@@ -91,10 +92,12 @@ module.exports = {
             ingresoMin: p.ingreso,
             salidaMax: null,
             abierta: false,
-            ultimoTipo: p.tipo_habitacion
+            ultimoTipo: p.tipo_habitacion,
+            ultimaCuenta: p.cuenta
           });
         }
         const g = mapa.get(key);
+        if (p.cuenta.id > g.ultimaCuenta.id) g.ultimaCuenta = p.cuenta;
         if (p.habitacione && p.habitacione.numero) g.cuartos.add(p.habitacione.numero);
         if (p.tipo_habitacion) g.tipos.add(p.tipo_habitacion);
         if (p.ingreso && p.ingreso < g.ingresoMin) g.ingresoMin = p.ingreso;
@@ -120,7 +123,7 @@ module.exports = {
       }
 
       const areaDe = (g) => {
-        if (g.abierta && [3, 93].includes(g.estadoExp)) return 'Quirófano';
+        if (g.abierta && !egresoCuenta(g.ultimaCuenta) && [3, 93].includes(g.estadoExp)) return 'Quirófano';
         if (g.ultimoTipo === 'Emergencia') return 'Emergencia';
         if (g.ultimoTipo === 'Intensivo') return 'Intensivo';
         return 'Hospitalización';
@@ -128,12 +131,19 @@ module.exports = {
       const ingresoGt = (g) => moment.utc(g.ingresoMin).utcOffset(-360).format('YYYY-MM-DD HH:mm:ss');
       const fmt = (v) => moment(v, 'YYYY-MM-DD HH:mm:ss').format('DD/MM/YYYY HH:mm');
 
-      const data = grupos.map((g, i) => {
+      // Egreso registrado en la ultima cuenta ('YYYY-MM-DD HH:mm:ss', hora GT) o null.
+      const egresoCuenta = (c) => (c.fecha_egreso ? `${c.fecha_egreso} ${c.hora_egreso || '00:00:00'}` : null);
+      const egresoDe = (g) => egresoCuenta(g.ultimaCuenta) || (g.abierta ? null : salidaGt(g.salidaMax));
+
+      const data = grupos
+        // Egresados antes de este dia (su estancia quedo abierta): no estan en el censo.
+        .filter(g => { const e = egresoDe(g); return !e || e >= inicioGt; })
+        .map((g, i) => {
         let cuarto = '';
         if (g.cuartos.size) cuarto = [...g.cuartos].join(', ');
         else if (cuartoPorOcupante[g.expedienteId]) cuarto = cuartoPorOcupante[g.expedienteId];
         else cuarto = [...g.tipos].join(', ');
-        const egreso = g.abierta ? null : salidaGt(g.salidaMax);
+        const egreso = egresoDe(g);
         return {
           no: i + 1,
           paciente: g.paciente,
