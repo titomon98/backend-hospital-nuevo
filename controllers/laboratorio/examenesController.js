@@ -623,7 +623,11 @@ module.exports = {
         }
         const cuenta = await Cuenta.findAndCountAll({ where: { id_expediente: id } });
 
-        // Sin cuenta de laboratorio la lista sale vacía (no 404) para que el front limpie.
+        if (!cuenta.rows || cuenta.rows.length === 0) {
+          // Sin cuenta de laboratorio: el paciente no tiene exámenes. Devolver lista vacía
+          // (no 404) para que el front limpie y no queden los del paciente anterior.
+          return res.status(200).json([]);
+        }
         let dataResponse = [];
 
         // Recorremos todas las cuentas encontradas
@@ -688,24 +692,6 @@ module.exports = {
           // Agregar los resultados de esta cuenta al arreglo principal
           dataResponse.push(...examenesFormateados);
         }
-
-        // % a laboratorios externos (honorarios marcados por utils/labExterno.js): una orden
-        // aparte por cuenta, eliminable como un examen (anula el honorario).
-        const honorarios = await db.detalle_honorarios.findAll({
-          include: [{ model: db.cuentas, attributes: [], where: { id_expediente: id }, required: true }],
-        });
-        honorarios.filter(h => h.get('lab_externo')).forEach(h => dataResponse.push({
-          id: h.id,
-          lab_externo: true,
-          nombre_examen: h.get('lab_etiqueta'),
-          tipo_examen: 'Laboratorio externo',
-          medico: h.get('lab_nombre'),
-          total: h.total,
-          pagado: Number(h.estado) === 0 ? h.total : 0, // 0 = ya pagado al laboratorio con voucher
-          fecha_hora: h.createdAt,
-          created_by: h.created_by,
-          id_cuenta: `H${h.id_cuenta}`,
-        }));
 
         // Quien registro cada examen: nombre y apellidos del usuario (created_by guarda el usuario).
         const users = [...new Set(dataResponse.flatMap((e) => [e.created_by, e.revisado_por]).filter(Boolean))];
