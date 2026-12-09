@@ -8,6 +8,7 @@ const Cuenta = db.cuentas;
 const Op = db.Sequelize.Op;
 const Expediente = db.expedientes;
 const moment = require('moment');
+const labExterno = require('../../utils/labExterno');
 
 // ESTADOS DE DETALLE
 // SIN PAGAR = 1
@@ -79,11 +80,16 @@ module.exports = {
       created_by: req.user?.user ?? req.body.user
     };
 
+    const t = await db.sequelize.transaction();
     try {
-      const nuevoDetalle = await DetalleHonorarios.create(datos);
-      await cuentaSeleccionada.update({ total: nuevoTotal});
+      const nuevoDetalle = await DetalleHonorarios.create(datos, { transaction: t });
+      await cuentaSeleccionada.update({ total: nuevoTotal}, { transaction: t });
+      // Laboratorio externo: su % se cobra aparte como examen (utils/labExterno).
+      await labExterno.agregarPorcentaje(nuevoDetalle, cuentaSeleccionada.id_expediente, datos.created_by, t);
+      await t.commit();
       res.send(nuevoDetalle);
     } catch (error) {
+      await t.rollback();
       console.log(error);
       return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
     }
@@ -233,6 +239,7 @@ module.exports = {
       }
 
       await honorario.update({ estado: 100, updated_by: responsable }, { transaction: t });
+      await labExterno.quitarPorcentaje(honorario.id, responsable, t);
       await t.commit();
       return res.send('Honorario eliminado correctamente')
     } catch (error) {
