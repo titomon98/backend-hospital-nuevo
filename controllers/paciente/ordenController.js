@@ -4,6 +4,7 @@ const db = require("../../models");
 const Orden = db.ordenes;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
+const editarNota = require('../../utils/editarNota')(Orden);
 
 module.exports = {
     create(req, res) {
@@ -81,24 +82,8 @@ module.exports = {
         .catch(error => res.status(400).send(error))
     },
 
-    update (req, res) {
-        let form = req.body.form
-        Orden.update(
-            { 
-                contenido: form.contenido,
-                estado: 1,
-                id_medico: form.medico.id
-            },
-            { where: { 
-                id: form.id 
-            } }
-        )
-        .then(marca => res.status(200).send('El registro ha sido actualizado'))
-        .catch(error => {
-            console.log(error)
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
-    },
+    // Editar / anular: ver utils/editarNota.js (roles y autor).
+    update: editarNota.update,
 
     activate (req, res) {
         Orden.update(
@@ -114,19 +99,7 @@ module.exports = {
         });
     },
 
-    deactivate (req, res) {
-        Orden.update(
-            { estado: 0 },
-            { where: { 
-                id: req.body.id 
-            } }
-        )
-        .then(marca =>res.status(200).send('El registro ha sido desactivado'))
-        .catch(error => {
-            console.log(error)
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
-    },
+    deactivate: editarNota.deactivate,
     
     get(req, res) {
         Orden.findAll({
@@ -186,7 +159,7 @@ module.exports = {
                 model: Expediente,
                 require: true
             }
-        ], where: { id_expediente: id}, order:[[`${criterio}`,`${order}`]],limit,offset})
+        ], where: { id_expediente: id, estado: 1 }, order:[[`${criterio}`,`${order}`]],limit,offset})
         .then(data => {
 
         console.log('data: '+JSON.stringify(data))
