@@ -41,11 +41,13 @@ module.exports = {
     if (isNaN(idMedico)) {
       return res.status(400).json({ msg: 'El id_medico debe ser un número entero' });
     }
-    const monto = Number(req.body.total);
+    const montoEscrito = Number(req.body.total);
     // Q0 es valido (cortesia / medico tratante); negativo nunca.
-    if (!Number.isFinite(monto) || monto < 0) {
+    if (!Number.isFinite(montoEscrito) || montoEscrito < 0) {
       return res.status(400).json({ msg: 'El honorario no puede ser negativo' });
     }
+    // Laboratorio externo: se escribe el precio completo del examen y se cobra solo su % (utils/labExterno).
+    const monto = await require('../../utils/labExterno').montoACobrar(db, idMedico, montoEscrito);
     
     const cuentas = await Cuenta.findAll({
       where: {
@@ -65,7 +67,7 @@ module.exports = {
     }
     const id_cuenta = cuentaSeleccionada.dataValues.id
     let totalCuenta = cuentaSeleccionada.dataValues.total || 0;
-    let nuevoTotal = (parseFloat(totalCuenta) + monto)
+    let nuevoTotal = Math.round((parseFloat(totalCuenta) + monto) * 100) / 100
 
     const datos = {
       id_medico: idMedico,

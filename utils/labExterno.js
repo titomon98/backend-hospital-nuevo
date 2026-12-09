@@ -22,7 +22,7 @@ async function labsPorMedico(models) {
     const pct = new Map(tipos.filter(t => parseFloat(t.comision) > 0).map(t => [clave(t.nombre), parseFloat(t.comision)]));
     const porMedico = new Map(medicos.map(m => {
         const p = pct.get(clave(m.nombre)) || null;
-        return [m.id, { lab_nombre: m.nombre, lab_porcentaje: p, lab_etiqueta: p ? `${p}% - ${m.nombre}` : m.nombre }];
+        return [m.id, { lab_nombre: m.nombre, lab_porcentaje: p, lab_etiqueta: p ? `Porcentaje - ${m.nombre}` : m.nombre }];
     }));
     cache = { hasta: Date.now() + VIGENCIA_MS, porMedico };
     return porMedico;
@@ -41,4 +41,12 @@ async function marcar(models, resultado) {
     }
 }
 
-module.exports = { marcar, clave };
+// Monto a cobrar por un honorario a `idMedico` cuando se escribe `monto` (precio completo
+// del examen): si es laboratorio externo con %, el % redondeado a 2 decimales; si no, el monto.
+async function montoACobrar(models, idMedico, monto) {
+    const lab = (await labsPorMedico(models)).get(Number(idMedico));
+    if (!lab || !lab.lab_porcentaje) return monto;
+    return Math.round((monto * lab.lab_porcentaje / 100 + Number.EPSILON) * 100) / 100;
+}
+
+module.exports = { marcar, clave, montoACobrar };
