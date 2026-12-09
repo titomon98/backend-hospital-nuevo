@@ -30,7 +30,7 @@ const utcAGt = (val) => (val ? moment.utc(val).utcOffset(-360).format('DD/MM/YYY
 const num = (v) => (isNaN(parseFloat(v)) ? 0 : parseFloat(v));
 
 module.exports = {
-  // 4) CENSO DIARIO de pacientes hospitalizados (Hospitalización + Intensivo).
+  // 4) CENSO DIARIO: pacientes de todas las areas presentes en el dia (ingresos, egresos y siguen).
   // Lista las estancias cuya habitación estuvo ocupada en el día indicado:
   // ingreso <= fin del día  Y  (salida NULL o salida >= inicio del día).
   async censoDiario(req, res) {
@@ -38,19 +38,20 @@ module.exports = {
       const dia = req.query.dia;
       if (!dia) return res.status(400).json({ msg: 'Debe indicar el día (YYYY-MM-DD)' });
 
-      const inicioUtc = gtaUtc(`${dia} 00:00:00`);
-      const finUtc = gtaUtc(`${dia} 23:59:59`);
+      // detalle_habitaciones.ingreso esta en UTC; salida en hora de Guatemala.
+      const inicioGt = `${dia} 00:00:00`;
+      const finGt = `${dia} 23:59:59`;
+      const finUtc = gtaUtc(finGt);
+      const salidaGt = (v) => (v ? moment.utc(v).format('YYYY-MM-DD HH:mm:ss') : null);
 
-      // "Hospitalizado" = estancia de cuarto que se solapa con el día, en una
-      // cuenta de hospitalización (cuenta.tipo = 1, que incluye Intensivo). No se
-      // filtra por tipo_habitacion porque ese campo guarda el TIPO de cuarto
-      // (Privada, Semi-privada, Intensivo, Emergencia...), no el área.
+      // Todas las areas (Hospitalizacion, Intensivo, Quirofano, Emergencia): toda estancia
+      // de cuarto que se solapa con el dia.
       const filas = await DetalleHabitaciones.findAll({
         where: {
           ingreso: { [Op.lte]: finUtc },
           [Op.or]: [
             { salida: null },
-            { salida: { [Op.gte]: inicioUtc } }
+            { salida: { [Op.gte]: inicioGt } }
           ]
         },
         include: [
@@ -59,10 +60,9 @@ module.exports = {
             model: Cuenta,
             attributes: ['id', 'numero'],
             required: true,
-            where: { tipo: 1 },
             include: [{
               model: Expediente,
-              attributes: ['id', 'nombres', 'apellidos', 'nacimiento'],
+              attributes: ['id', 'nombres', 'apellidos', 'nacimiento', 'estado'],
               required: true,
               include: [{ model: Medico, attributes: ['nombre'], required: false }]
             }]
@@ -71,39 +71,39 @@ module.exports = {
         order: [['ingreso', 'ASC']]
       });
 
-      // Agrupar por cuenta: un paciente sale UNA vez aunque haya cambiado de
-      // cuarto en el día; se listan todos los cuartos ocupados (traslados).
-      // ingreso = estancia más temprana; egreso = salida más reciente (vacío si
-      // sigue internado en alguna estancia abierta).
+      // Un paciente (cuenta) sale UNA vez aunque haya cambiado de cuarto; se listan
+      // todos los cuartos. ingreso = estancia mas temprana; egreso = salida mas reciente
+      // (vacio si sigue en alguna estancia abierta). Area = la de su ultima estancia.
       const mapa = new Map();
       filas.forEach(f => {
         const p = f.get({ plain: true });
-        const key = p.cuenta ? p.cuenta.id : ('sin-cuenta-' + p.id);
-        const exp = (p.cuenta && p.cuenta.expediente) || {};
+        const key = p.cuenta.id;
+        const exp = p.cuenta.expediente || {};
         if (!mapa.has(key)) {
           mapa.set(key, {
             expedienteId: exp.id,
+            estadoExp: Number(exp.estado),
             paciente: `${exp.apellidos || ''} ${exp.nombres || ''}`.trim(),
             cuartos: new Set(),
             tipos: new Set(),
-            edad: exp.nacimiento ? moment().diff(moment(exp.nacimiento, 'YYYY-MM-DD'), 'years') : '',
+            edad: exp.nacimiento && exp.nacimiento !== '0001-01-01' ? moment(dia, 'YYYY-MM-DD').diff(moment(exp.nacimiento, 'YYYY-MM-DD'), 'years') : '',
             medico: (exp.medico && exp.medico.nombre) ? exp.medico.nombre : '',
             ingresoMin: p.ingreso,
-            salidaMax: p.salida,
-            abierta: p.salida === null
+            salidaMax: null,
+            abierta: false,
+            ultimoTipo: p.tipo_habitacion
           });
         }
         const g = mapa.get(key);
         if (p.habitacione && p.habitacione.numero) g.cuartos.add(p.habitacione.numero);
         if (p.tipo_habitacion) g.tipos.add(p.tipo_habitacion);
-        if (p.ingreso && (!g.ingresoMin || p.ingreso < g.ingresoMin)) g.ingresoMin = p.ingreso;
+        if (p.ingreso && p.ingreso < g.ingresoMin) g.ingresoMin = p.ingreso;
+        g.ultimoTipo = p.tipo_habitacion || g.ultimoTipo;
         if (p.salida === null) g.abierta = true;
-        else if (!g.salidaMax || p.salida > g.salidaMax) g.salidaMax = p.salida;
+        else if (!g.salidaMax || salidaGt(p.salida) > salidaGt(g.salidaMax)) g.salidaMax = p.salida;
       });
 
-      // Para las estancias sin numero de cuarto (id_habitacion NULL), recuperar el
-      // cuarto actual del paciente por habitaciones.ocupante (mismo criterio que el
-      // sumario). Si no hay, se muestra el tipo de habitacion como referencia.
+      // Estancias sin numero de cuarto: el cuarto actual del paciente (habitaciones.ocupante).
       const grupos = [...mapa.values()];
       const idsSinCuarto = grupos.filter(g => g.cuartos.size === 0 && g.expedienteId).map(g => g.expedienteId);
       const cuartoPorOcupante = {};
@@ -119,24 +119,45 @@ module.exports = {
         });
       }
 
+      const areaDe = (g) => {
+        if (g.abierta && [3, 93].includes(g.estadoExp)) return 'Quirófano';
+        if (g.ultimoTipo === 'Emergencia') return 'Emergencia';
+        if (g.ultimoTipo === 'Intensivo') return 'Intensivo';
+        return 'Hospitalización';
+      };
+      const ingresoGt = (g) => moment.utc(g.ingresoMin).utcOffset(-360).format('YYYY-MM-DD HH:mm:ss');
+      const fmt = (v) => moment(v, 'YYYY-MM-DD HH:mm:ss').format('DD/MM/YYYY HH:mm');
+
       const data = grupos.map((g, i) => {
         let cuarto = '';
         if (g.cuartos.size) cuarto = [...g.cuartos].join(', ');
         else if (cuartoPorOcupante[g.expedienteId]) cuarto = cuartoPorOcupante[g.expedienteId];
         else cuarto = [...g.tipos].join(', ');
+        const egreso = g.abierta ? null : salidaGt(g.salidaMax);
         return {
           no: i + 1,
           paciente: g.paciente,
-          cuarto: cuarto,
+          area: areaDe(g),
+          cuarto,
           edad: g.edad,
           medico: g.medico,
-          ingreso: utcAGt(g.ingresoMin),
-          egreso: g.abierta ? '' : utcAGt(g.salidaMax)
+          ingreso: fmt(ingresoGt(g)),
+          egreso: egreso ? fmt(egreso) : '',
+          // Sigue en el hospital al terminar el dia, o egreso ese dia.
+          situacion: egreso && egreso <= finGt ? 'Egresó' : 'En el hospital',
+          ingresoHoy: ingresoGt(g) >= inicioGt,
+          egresoHoy: !!egreso && egreso <= finGt
         };
       });
 
+      const resumen = {
+        ingresados: data.filter(d => d.ingresoHoy).length,
+        egresados: data.filter(d => d.egresoHoy).length,
+        enHospital: data.filter(d => !d.egresoHoy).length,
+        total: data.length
+      };
       const fechaTitulo = moment(dia, 'YYYY-MM-DD').locale('es').format('dddd, DD [DE] MMMM [DE] YYYY').toUpperCase();
-      return res.json({ dia, fechaTitulo, total: data.length, data });
+      return res.json({ dia, fechaTitulo, total: data.length, resumen, data });
     } catch (error) {
       console.error(error);
       return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
