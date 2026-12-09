@@ -70,6 +70,8 @@ module.exports = (sequelize, DataTypes) => {
     // Honorarios eliminados (estado 100) no salen en cortes, cuentas ni vouchers.
     // Para verlos (auditoria) usar .unscoped().
     defaultScope: { where: { estado: { [Op.ne]: 100 } } },
+    // Marca los honorarios de laboratorios externos (utils/labExterno.js).
+    hooks: { afterFind: (resultado) => require('../../utils/labExterno').marcar(sequelize.models, resultado) },
   });
   return detalle_honorarios;
 };

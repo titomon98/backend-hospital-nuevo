@@ -192,6 +192,11 @@ async function itemsDeCuenta(id_cuenta) {
               duracion: o.horas ? `${num(o.horas)} hora(s)` : '', total: o.total });
     }
     for (const h of honorarios) {
+        // Laboratorio externo (utils/labExterno.js): su propia seccion con el nombre del laboratorio.
+        if (h.get('lab_externo')) {
+            add({ fecha: fmtUTC(h.createdAt || h.updatedAt), categoria: 'LABORATORIOS EXTERNOS', descripcion: h.get('lab_etiqueta'), total: h.total });
+            continue;
+        }
         const interno = h.descripcion === 'pago a medico interno por emergencia';
         add({ fecha: fmtUTC(h.createdAt || h.updatedAt), categoria: interno ? 'EMERGENCIAS MÉDICO INTERNO' : 'HONORARIOS',
               descripcion: `${h.medico ? h.medico.nombre : ''}${h.descripcion ? '/' + h.descripcion : ''}`, total: h.total });
@@ -1361,7 +1366,7 @@ module.exports = {
                         estado: { [Op.ne]: 100 },
                         descripcion: { [Op.ne]: 'pago a medico interno por emergencia' }
                     },
-                    attributes: ['total'],
+                    attributes: ['id_medico', 'total'],
                 }),
                 Honorario.findAll({
                     where: {
@@ -1403,6 +1408,8 @@ module.exports = {
             const totalOtros             = sumar(consumosServicios.filter(c => !esOxigeno(c)), 'subtotal');
             const totalExamenes          = sumar(examenes,              'total');
             const totalHonorarios        = sumar(honorarios,            'total');
+            // % de laboratorios externos (parte de los honorarios): el recibo lo muestra con laboratorio.
+            const totalLabExterno        = sumar(honorarios.filter(h => h.get('lab_externo')), 'total');
             const totalDerechoEmergencia = sumar(honorariosEmergencia,  'total') + costoEmergencia;
 
             const nombresExamenes = examenes
@@ -1452,6 +1459,7 @@ module.exports = {
                 totalOtros:              toFixed2(totalOtros),
                 totalExamenes:           toFixed2(totalExamenes),
                 totalHonorarios:         toFixed2(totalHonorarios),
+                totalLabExterno:         toFixed2(totalLabExterno),
                 totalDerechoEmergencia:  toFixed2(totalDerechoEmergencia),
                 totalAPagar:             toFixed2(totalAPagar),
             });

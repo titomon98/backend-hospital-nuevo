@@ -232,7 +232,7 @@ module.exports = {
         MovComun.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Comun, attributes: ['nombre'], required: false }] }),
         MovQuir.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, include: [{ model: Quirurgico, attributes: ['nombre'], required: false }] }),
         DetalleHabitaciones.findAll({ where: { id_cuenta: idCuenta, estado: 1 }, attributes: ['tipo_habitacion', 'costo_base', 'ingreso', 'salida'] }),
-        Honorario.findAll({ where: { id_cuenta: idCuenta, estado: { [Op.ne]: 100 } }, attributes: ['descripcion', 'total'], include: [{ model: Medico, attributes: ['nombre'], required: false }] }),
+        Honorario.findAll({ where: { id_cuenta: idCuenta, estado: { [Op.ne]: 100 } }, attributes: ['id_medico', 'descripcion', 'total'], include: [{ model: Medico, attributes: ['nombre'], required: false }] }),
         SalaOperaciones.findAll({ where: { id_cuenta: idCuenta }, attributes: ['descripcion', 'horas', 'total'], include: [{ model: Categoria, attributes: ['categoria'], required: false }] }),
         DetallePagoCuentas.findAll({ where: { id_cuenta: idCuenta } }),
         PagoSeguros.findAll({ include: [{ model: DetallePagoCuentas, where: { id_cuenta: idCuenta }, attributes: [], required: true }, { model: Seguro, attributes: ['no_poliza', 'nombre_asegurado'], include: [{ model: Aseguradora, attributes: ['nombre'], required: false }] }] }),
@@ -263,7 +263,8 @@ module.exports = {
       const cargosHonorarios = honorarios.map(h => {
         const p = h.get({ plain: true });
         totalCargos += num(p.total);
-        return { medico: (p.medico && p.medico.nombre) ? p.medico.nombre : '', descripcion: p.descripcion, total: num(p.total).toFixed(2) };
+        return { medico: (p.medico && p.medico.nombre) ? p.medico.nombre : '', descripcion: p.descripcion, total: num(p.total).toFixed(2),
+                 lab_externo: !!p.lab_externo, lab_etiqueta: p.lab_etiqueta };
       });
       const cargosCirugias = cirugias.map(c => {
         const p = c.get({ plain: true });
