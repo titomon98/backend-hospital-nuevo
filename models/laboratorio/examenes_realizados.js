@@ -129,6 +129,10 @@ module.exports = (sequelize, DataTypes) => {
     revisado_at: {
       type: DataTypes.DATE,
     },
+    // Fecha y hora real del examen indicada por Gerencia (ingreso tarde); NULL = createdAt.
+    fecha_realizacion: {
+      type: DataTypes.DATE,
+    },
   }, {
     sequelize,
     modelName: 'examenes_realizados',

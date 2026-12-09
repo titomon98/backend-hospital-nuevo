@@ -31,11 +31,21 @@ const comisiones = async (t) => {
   return (ea) => parseFloat((tipos.find((x) => x.nombre === ea.tipo_examen) || {}).comision) || 0;
 };
 
-// Sabado despues de la 1:00 PM o asueto: se usa precio_sobrecargo.
-async function usaRecargo() {
-  const ahora = new Date();
-  return (ahora.getDay() === 6 && ahora.getHours() >= 13) || esAsueto(ahora);
+// Sabado despues de la 1:00 PM (hora de Guatemala) o asueto: se usa precio_sobrecargo.
+// fecha: la de realizacion del examen (por defecto, ahora).
+async function usaRecargo(fecha = new Date()) {
+  const gt = new Date(fecha.toLocaleString('en-US', { timeZone: 'America/Guatemala' }));
+  return (gt.getDay() === 6 && gt.getHours() >= 13) || esAsueto(fecha);
 }
+
+// 'YYYY-MM-DDTHH:mm' en hora de Guatemala -> Date; null si no viene o no es valida.
+const fechaGT = (v) => {
+  if (!v) return null;
+  const d = new Date(`${String(v).slice(0, 16)}:00-06:00`);
+  return isNaN(d) ? null : d;
+};
+// Solo Gerencia (hospital 1, laboratorio 2) indica la fecha y hora de realizacion.
+const ROLES_FECHA_REALIZACION = [1, 2];
 
 // Hoy (hora de Guatemala) es asueto: la fecha exacta o un asueto perpetuo con el mismo dia y mes.
 async function esAsueto(fecha) {
@@ -82,6 +92,18 @@ module.exports = {
         ? (form.comision.nombre ?? null)
         : (form.comision || null);
 
+      // Examen ingresado tarde: Gerencia indica cuando se realizo y el precio
+      // (normal / extraordinario) se calcula con esa fecha.
+      const fechaRealizacion = fechaGT(form.fecha_realizacion);
+      if (form.fecha_realizacion) {
+        if (!ROLES_FECHA_REALIZACION.includes(Number(req.user?.id_tipo_usuario))) {
+          return res.status(403).json({ msg: 'Solo Gerencia puede indicar la fecha y hora de realización' });
+        }
+        if (!fechaRealizacion || fechaRealizacion > new Date()) {
+          return res.status(400).json({ msg: 'La fecha y hora de realización no es válida (no puede ser futura)' });
+        }
+      }
+
       const t = await db.sequelize.transaction();
       try {
         const examenesAlmacenados = await ExamenAlmacenado.findAll({
@@ -90,7 +112,7 @@ module.exports = {
         });
         // % de comision del hospital segun el laboratorio (tipo de examen); 0 = propio.
         const comisionDe = await comisiones(t);
-        const recargo = await usaRecargo();
+        const recargo = await usaRecargo(fechaRealizacion || new Date());
         const pedidos = new Set([].concat(form.id_examenes_almacenados ?? []).map(Number));
         if (!examenesAlmacenados.length || examenesAlmacenados.length !== pedidos.size) {
           await t.rollback();
@@ -134,7 +156,8 @@ module.exports = {
         // 2) Cuenta de laboratorio. Todo se cobra, también lo que se envía a otro laboratorio.
         //    Si el paciente ya tiene una cuenta abierta sin pagos ni descuento en tramite,
         //    los examenes se agregan ahi (antes cada ingreso abria otra cuenta).
-        const totalCuenta = form.total;
+        // Total calculado aqui (no el del front): asi coincide con el precio que se guarda.
+        const totalCuenta = Math.round(examenesAlmacenados.reduce((a, ea) => a + precioCobro(ea, recargo), 0) * 100) / 100;
         const abierta = esNuevo ? null : await Cuenta.findOne({
           where: { id_expediente, estado: 1, total_pagado: 0, solicitud_descuento: 3 },
           order: [['id', 'DESC']],
@@ -188,6 +211,7 @@ module.exports = {
             externo: esExterno || comisionDe(examenAlmacenado) > 0,
             id_examenes_almacenados: examenAlmacenado.id,
             estado: 1,
+            fecha_realizacion: fechaRealizacion,
             id_cuenta: cuentaCreada.id,
             id_lab_cuentas: cuentaCreada.id,
             created_by: usuario,
@@ -216,7 +240,7 @@ module.exports = {
         Object.assign(condition, await sinTiposInactivos());
       
         
-      const shouldUseSurcharge = await usaRecargo();
+      const shouldUseSurcharge = await usaRecargo(fechaGT(req.query.fecha) || new Date());
 
         try {
           const data = await ExamenAlmacenado.findAll({ where: condition });
@@ -245,7 +269,7 @@ module.exports = {
       } : { estado: 1 };
       Object.assign(condition, await sinTiposInactivos());
 
-      const shouldUseSurcharge = await usaRecargo();
+      const shouldUseSurcharge = await usaRecargo(fechaGT(req.query.fecha) || new Date());
 
       try {
         const { count, rows: data } = await ExamenAlmacenado.findAndCountAll({ 
@@ -634,7 +658,8 @@ module.exports = {
               'estado',
               'revision',
               'revisado_por',
-              'revisado_at'
+              'revisado_at',
+              'fecha_realizacion'
             ]
           });
           // Mapeamos los resultados de cada examen y los agregamos al arreglo general
@@ -660,6 +685,7 @@ module.exports = {
             revision: item.revision,
             revisado_por: item.revisado_por,
             revisado_at: item.revisado_at,
+            fecha_realizacion: item.fecha_realizacion,
             id_cuenta: cta.id, // Puedes incluir también el id de la cuenta si te sirve
           }));
 
