@@ -8,6 +8,30 @@ const Op = db.Sequelize.Op;
 const ExamenesRealizados = db.examenes_realizados;
 const { diaCorteGt } = require('../../utils/corteCaja');
 
+// Tipo de paciente de cada cuenta de laboratorio segun donde estaba al ingresar sus examenes:
+// 'Emergencia' (estancia de emergencia), 'Hospitalizado' (cualquier otra estancia, incluida
+// ambulatoria) o 'Externo' (sin estancia: vino de fuera solo al laboratorio).
+// Horarios: detalle_habitaciones.ingreso es UTC; salida es wall-clock GT (+6h para UTC).
+const SEIS_H = 6 * 3600 * 1000;
+async function tiposPaciente(labCuentas) {
+    const exps = [...new Set(labCuentas.map((c) => c.id_expediente).filter(Boolean))];
+    const estancias = exps.length ? await db.detalle_habitaciones.findAll({
+        where: { estado: 1 },
+        attributes: ['tipo_habitacion', 'ingreso', 'salida'],
+        include: [{ model: db.cuentas, attributes: ['id_expediente'], where: { id_expediente: exps }, required: true }],
+    }) : [];
+    const tipos = {};
+    labCuentas.forEach((c) => {
+        const fechas = (c.examenes_realizados || []).map((e) => new Date(e.createdAt).getTime());
+        const t = fechas.length ? Math.min(...fechas) : new Date(c.createdAt).getTime();
+        const e = estancias.find((d) => d.cuenta.id_expediente === c.id_expediente
+            && new Date(d.ingreso).getTime() <= t
+            && (!d.salida || new Date(d.salida).getTime() + SEIS_H >= t));
+        tipos[c.id] = !e ? 'Externo' : (e.tipo_habitacion === 'Emergencia' ? 'Emergencia' : 'Hospitalizado');
+    });
+    return tipos;
+}
+
 // Cuentas de laboratorio cobradas en el corte de caja del dia `fecha` (corte de
 // 3 PM a 3 PM, ver utils/corteCaja), con factura y pagos por metodo.
 async function cortesLabDelDia(fecha) {
@@ -27,6 +51,7 @@ async function cortesLabDelDia(fecha) {
     // laboratorio (ya no dentro de la cuenta del hospital): el corte es solo lo cobrado aqui.
     // Numero de factura de cada cuenta (si existe), igual que el corte del hospital.
     const ids = labCaja.map((c) => c.id);
+    const tipos = await tiposPaciente(labCaja);
     const facturas = ids.length
         ? await db.facturas.findAll({ where: { id_cuenta_laboratorio: ids }, attributes: ['id', 'numero', 'id_cuenta_laboratorio'], order: [['id', 'ASC']] })
         : [];
@@ -38,11 +63,12 @@ async function cortesLabDelDia(fecha) {
     pagos.forEach((p) => { (pagosDe[p.id_lab_cuenta] = pagosDe[p.id_lab_cuenta] || []).push(p.toJSON()); });
     // Quien cobro y medico (require aqui: labCuentasController carga controladores de caja).
     const { conExamenesYCobrador } = require('./labCuentasController');
-    return (await conExamenesYCobrador(labCaja)).map((c) => ({ ...c, numero_factura: facturaDe[c.id] || null, detalle_pago: pagosDe[c.id] || [] }));
+    return (await conExamenesYCobrador(labCaja)).map((c) => ({ ...c, numero_factura: facturaDe[c.id] || null, tipo_paciente: tipos[c.id], detalle_pago: pagosDe[c.id] || [] }));
 }
 
 module.exports = {
     cortesLabDelDia,
+    tiposPaciente,
     create(req, res) {
         let form = req.body
         const datos = {
