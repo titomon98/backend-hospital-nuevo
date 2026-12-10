@@ -75,7 +75,14 @@ async function lineasDe(lineas, user, t) {
         const cantidad = Math.round(parseFloat(l.cantidad) * 100) / 100;
         if (!(cantidad > 0)) throw error400('Hay una cantidad inválida');
         let descripcion, precio, inventariado;
-        if (l.tipo === 'servicio') {
+        if (l.tipo === 'otro') {
+            // Otros: detalle y monto escritos a mano (cantidad 1, sin inventario).
+            descripcion = String(l.descripcion || '').trim().toUpperCase();
+            precio = Math.round(parseFloat(l.precio) * 100) / 100;
+            if (!descripcion) throw error400('Escriba el detalle de "Otros"');
+            if (!(precio > 0)) throw error400(`Monto inválido para "${descripcion}"`);
+            inventariado = false;
+        } else if (l.tipo === 'servicio') {
             const servicio = await db.servicios.findByPk(l.id_item, { transaction: t });
             if (!servicio) throw error400('Servicio no encontrado');
             [descripcion, precio, inventariado] = [servicio.descripcion, parseFloat(servicio.precio), false];
@@ -90,7 +97,7 @@ async function lineasDe(lineas, user, t) {
         }
         precio = precio || 0;
         filas.push({
-            tipo: l.tipo, id_item: l.id_item, descripcion, cantidad, precio,
+            tipo: l.tipo, id_item: l.tipo === 'otro' ? 0 : l.id_item, descripcion, cantidad, precio,
             total: Math.round(cantidad * precio * 100) / 100,
             inventariado, created_by: user, updated_by: user
         });

@@ -1,7 +1,7 @@
 'use strict';
 const { Model } = require('sequelize');
 module.exports = (sequelize, DataTypes) => {
-  // Linea de venta libre. tipo: medicamento | anestesico | quirurgico | comun | servicio.
+  // Linea de venta libre. tipo: medicamento | anestesico | quirurgico | comun | servicio | otro (id_item 0).
   // inventariado = se desconto de existencia_actual_farmacia (se devuelve al anular/editar).
   class venta_libre_detalles extends Model {
     static associate(models) {
