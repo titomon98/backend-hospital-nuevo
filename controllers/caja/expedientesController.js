@@ -116,7 +116,19 @@ function filtroTipoPaciente(tipo) {
 // Emergencia (mismo criterio que el historial del panel de administración).
 const ESTADOS_EMERGENCIA = [5, 95];
 const ESTADOS_OTRA_AREA = [1, 3, 4, 91, 93, 94];
+// Expedientes que enfermeria abre sin datos (de noche): Caja los completa despues.
+const INCOMPLETO = { [Op.or]: [{ nombres: 'PENDIENTE' }, { expediente: 'EXPEDIENTE INCOMPLETO' }] };
+
+// Orden por defecto (createdAt o sin criterio): ingreso mas reciente primero, asi los
+// ingresos nuevos quedan en la primera hoja aunque el expediente sea viejo (reingresos).
+function ordenExpedientes(criterio, order) {
+    if (criterio && criterio !== 'createdAt') return [[criterio, order || 'ASC']];
+    const o = order || 'DESC';
+    return [['fecha_ingreso_reciente', o], ['hora_ingreso_reciente', o], ['id', o]];
+}
+
 function filtroAreaCaja(area) {
+    if (area === 'incompletos') return INCOMPLETO;
     if (area !== 'emergencia' && area !== 'hospitalizacion') return {};
     const soloEmergencia = db.sequelize.literal(`(SELECT c.id_expediente FROM cuentas c
         JOIN detalle_habitaciones dh ON dh.id_cuenta = c.id
@@ -777,7 +789,7 @@ module.exports = {
                 }
             ],
             where: condition,
-            order: [[criterio || 'id', order || 'ASC']], // Se asegura de que criterio y order existan
+            order: ordenExpedientes(criterio, order), // Se asegura de que criterio y order existan
             limit,
             offset
         })
@@ -1466,7 +1478,7 @@ module.exports = {
                 }
             ],
             where: condition,
-            order: [[criterio || 'id', order || 'ASC']], // Se asegura de que criterio y order existan
+            order: ordenExpedientes(criterio, order), // Se asegura de que criterio y order existan
             limit,
             offset
         })
@@ -1552,7 +1564,7 @@ module.exports = {
                     }
                 ],
                 where: condition,
-                order: [[criterio || 'id', order || 'ASC']],
+                order: ordenExpedientes(criterio, order),
                 limit,
                 offset
             });
@@ -1637,7 +1649,7 @@ module.exports = {
                 }
             ],
             where: condition,
-            order: [[criterio || 'id', order || 'ASC']], // Se asegura de que criterio y order existan
+            order: ordenExpedientes(criterio, order), // Se asegura de que criterio y order existan
             limit,
             offset
         })
@@ -1722,7 +1734,7 @@ module.exports = {
                 }
             ],
             where: condition,
-            order: [[criterio || 'id', order || 'ASC']], // Mejor manejo de parámetros
+            order: ordenExpedientes(criterio, order), // Mejor manejo de parámetros
             limit,
             offset
         })
