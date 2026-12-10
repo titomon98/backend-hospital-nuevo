@@ -81,6 +81,24 @@ async function restaurarInventarioDeCuenta(idsCuentas, t) {
 // ESTADOS ACTIVOS (paciente sigue en el hospital, no aplica para historial):
 // 1 - hospitalizacion, 3 - quirofano, 4 - intensivo, 5 - emergencia
 // 91, 93, 94, 95 - mismos anteriores con cuenta parcial por pagar
+// Para eliminar un expediente duplicado desde Caja: lista lo que tenga con datos
+// (cargos, pagos, laboratorio, notas clinicas...). Vacia = se puede eliminar.
+async function datosDelExpediente(idExp, idsCuentas, t) {
+    const c = { where: { id_cuenta: idsCuentas, estado: 1 }, transaction: t };
+    const e = { where: { id_expediente: idExp }, transaction: t };
+    const conteos = await Promise.all([
+        MovimientoMedicamentos.count(c), MovimientoQuirurgico.count(c), MovimientoComun.count(c), Consumo.count(c),
+        DetalleHonorarios.count({ where: { id_cuenta: idsCuentas, estado: { [Op.ne]: 100 } }, transaction: t }),
+        DetallePagoCuentas.count({ where: { id_cuenta: idsCuentas }, transaction: t }),
+        SalaOperaciones.count({ where: { id_cuenta: idsCuentas }, transaction: t }),
+        db.lab_cuentas.count(e), db.evoluciones.count(e), db.notas.count(e), db.ordenes.count(e),
+        db.recetas.count(e), db.seguros.count(e), db.venta_libre_cuentas.count(e),
+    ]);
+    const nombres = ['medicamentos', 'material quirúrgico', 'material común', 'servicios', 'honorarios', 'pagos',
+        'sala de operaciones', 'laboratorio', 'evoluciones', 'notas', 'órdenes médicas', 'recetas', 'seguros', 'venta libre'];
+    return nombres.filter((_, i) => conteos[i] > 0);
+}
+
 const ESTADOS_ACTIVOS_HISTORIAL = [1, 3, 4, 5, 91, 93, 94, 95];
 // Filtro de los 3 de manejo (?tipo=hospitalizados|ambulatorios). Ambulatorio = su cuenta
 // mas reciente es tipo_paciente 'Ambulatorio'; el resto (incluye cuentas viejas sin
@@ -1817,6 +1835,24 @@ module.exports = {
                 transaction: t,
             });
             const idsCuentas = cuentas.map(c => c.id);
+            const area = req.body.area || 'Emergencia';
+
+            // Desde Caja (duplicados creados por error): solo expedientes sin movimientos.
+            if (area === 'Caja') {
+                if (!expediente) { await t.rollback(); return res.status(404).json({ msg: 'El expediente no existe' }); }
+                const datos = await datosDelExpediente(req.body.id, idsCuentas, t);
+                if (datos.length) {
+                    await t.rollback();
+                    return res.status(400).json({ msg: `No se puede eliminar: el expediente tiene ${datos.join(', ')}. Solo se eliminan expedientes sin movimientos.` });
+                }
+                if (!idsCuentas.length) {
+                    await LogEliminacion.create({
+                        id_expediente: expediente.id, numero_expediente: expediente.expediente,
+                        nombre_paciente: `${expediente.nombres} ${expediente.apellidos}`,
+                        area, motivo, total_cuenta: 0, tenia_consumos: 0, created_by: responsable,
+                    }, { transaction: t });
+                }
+            }
 
             if (idsCuentas.length > 0) {
                 // Reponer existencias de los consumos activos antes de borrarlos.
@@ -1845,7 +1881,7 @@ module.exports = {
                         numero_expediente: expediente ? expediente.expediente : null,
                         nombre_paciente: nombrePaciente,
                         tipo_cuenta: 2,
-                        area: 'Emergencia', // este endpoint solo lo usa Emergencias.vue
+                        area, // Emergencias.vue o Caja (Expedientes.vue)
                         motivo,
                         total_cuenta: c.total,
                         tenia_consumos: huboConsumos ? 1 : 0,
@@ -1854,6 +1890,7 @@ module.exports = {
                 }
             }
 
+            await Logs.destroy({ where: { id_expediente: req.body.id }, transaction: t });
             await Cuenta.destroy({ where: { id_expediente: req.body.id }, transaction: t });
             await Expediente.destroy({ where: { id: req.body.id }, transaction: t });
 
