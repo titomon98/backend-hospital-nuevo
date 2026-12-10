@@ -35,6 +35,16 @@ module.exports = {
             return res.status(400).json({ msg: 'Datos incompletos: se requiere id_cuenta y consumos' });
         }
 
+        // tipo '4' = "Otros": cargo manual (detalle + monto) que se suma a material
+        // quirurgico; fila sin id_quirurgico, cantidad 1, no toca inventario ni pedido.
+        for (const c of consumos.filter(x => x.tipo === '4')) {
+            c.descripcion = String(c.descripcion || '').trim().toUpperCase().slice(0, 200);
+            c.precio_venta = Math.round(parseFloat(c.precio_venta) * 100) / 100;
+            c.cantidad = 1;
+            if (!c.descripcion) return res.status(400).json({ msg: 'Escriba el detalle de "Otros"' });
+            if (!(c.precio_venta > 0)) return res.status(400).json({ msg: `Monto inválido para "${c.descripcion}"` });
+        }
+
         const area = AREAS[movimiento] || '';
         // SALIDAQ = Quirofano; el resto descuenta de farmacia.
         const columnaExistencia = movimiento === 'SALIDAQ'
@@ -103,6 +113,12 @@ module.exports = {
                         lineasPedido.push({ is_quirurgico: true, id_quirurgico: c.id, cantidad, nombre: c.nombre });
                         unidadesPedido += parseInt(cantidad);
                     }
+                } else if (c.tipo === '4') {
+                    await MovQuirurgico.create({
+                        ...base,
+                        id_quirurgico: null,
+                        descripcion: `${c.descripcion} En el area de ${area}`,
+                    }, { transaction: t });
                 } else if (c.tipo === '2') {
                     await MovComun.create({
                         ...base,

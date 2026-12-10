@@ -89,9 +89,9 @@ module.exports = {
                 Number.isInteger(parsed) ? parsed.toString() : parsed.toFixed(2);
             }
 
-            // Cargo de paquete: no tiene quirurgico asociado; mostrar el nombre
-            // del paquete (tomado de la descripcion) en la columna de producto.
-            if (plainItem.id_paquete && !plainItem.quirurgico) {
+            // Cargo de paquete u "Otros": no tiene quirurgico asociado; mostrar el
+            // nombre (tomado de la descripcion) en la columna de producto.
+            if (!plainItem.quirurgico) {
               const nombrePaquete = (plainItem.descripcion || '').split(' En el area de')[0];
               plainItem.quirurgico = { nombre: nombrePaquete };
             }
@@ -335,6 +335,12 @@ module.exports = {
           console.log(e);
           return res.status(e.status || 400).json({ msg: e.status ? e.message : 'No se pudo eliminar el paquete' });
         }
+      }
+
+      // "Otros" (cargo manual sin producto): solo se anula.
+      if (fila && !fila.id_quirurgico) {
+        await fila.update({ estado: 0, updated_by: responsable });
+        return res.send('Consumo eliminado correctamente');
       }
 
       const medicamento = await Quirurgico.findByPk(quirurgico_id);

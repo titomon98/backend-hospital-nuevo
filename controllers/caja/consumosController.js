@@ -170,9 +170,12 @@ async function itemsDeCuenta(id_cuenta) {
               descripcion: m.medicamento.nombre, clase: clase(m.medicamento), cantidad: m.cantidad, precio: m.precio_venta, total: m.total });
     }
     for (const q of quirurgicos) {
-        const nombre = q.quirurgico ? q.quirurgico.nombre : `PAQUETE ${q.paquete ? q.paquete.nombre : ''}`.trim();
+        // Sin producto: paquete, u "Otros" (cargo manual, nombre en la descripcion).
+        const nombre = q.quirurgico ? q.quirurgico.nombre
+            : q.id_paquete ? `PAQUETE ${q.paquete ? q.paquete.nombre : ''}`.trim()
+            : String(q.descripcion || '').split(' En el area de')[0];
         add({ fecha: fmtUTC(q.createdAt), categoria: 'MATERIAL MÉDICO QUIRÚRGICO', descripcion: nombre,
-              clase: q.quirurgico ? clase(q.quirurgico) : 'Paquete', cantidad: q.cantidad, precio: q.precio_venta, total: q.total });
+              clase: q.quirurgico ? clase(q.quirurgico) : q.id_paquete ? 'Paquete' : 'Otros', cantidad: q.cantidad, precio: q.precio_venta, total: q.total });
     }
     for (const c of comunes) {
         add({ fecha: fmtUTC(c.createdAt), categoria: 'MATERIAL COMÚN', descripcion: c.comune ? c.comune.nombre : c.descripcion,

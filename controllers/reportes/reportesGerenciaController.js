@@ -243,7 +243,7 @@ module.exports = {
         const p = x.get({ plain: true });
         return {
           tipo: typeof tipo === 'function' ? tipo(p) : tipo,
-          producto: (p[prodKey] && p[prodKey].nombre) ? p[prodKey].nombre : (p.descripcion || ''),
+          producto: (p[prodKey] && p[prodKey].nombre) ? p[prodKey].nombre : (p.descripcion || '').split(' En el area de')[0],
           cantidad: num(p.cantidad),
           precio_venta: num(p.precio_venta).toFixed(2),
           total: num(p.total).toFixed(2)
