@@ -17,15 +17,17 @@ const entreGT = (columna, desde, hasta) => Sequelize.where(Sequelize.col(columna
 // Sin voucher o sin desglose (pagos viejos) se cuenta como efectivo.
 const repartirPorVoucher = (pagados, vouchers) => {
     const porId = new Map(vouchers.map((v) => [v.id, v]));
-    const r = { efectivo: 0, transferenciaMedico: 0, transferenciaPaciente: 0 };
+    const r = { efectivo: 0, transferenciaMedico: 0, transferenciaPaciente: 0, manejoCuenta: 0 };
     pagados.forEach((h) => {
         const monto = parseFloat(h.total) || 0;
         const v = porId.get(h.id_voucher) || {};
         const ef = parseFloat(v.pago_efectivo) || 0;
         const th = parseFloat(v.pago_transferencia_hospital) || 0;
         const tp = parseFloat(v.pago_transferencia_paciente) || 0;
-        const tot = ef + th + tp;
+        const mc = parseFloat(v.manejo_cuenta) || 0; // retenido por el hospital, no entregado
+        const tot = ef + th + tp + mc;
         if (!tot) { r.efectivo += monto; return; }
+        r.manejoCuenta += monto * mc / tot;
         r.efectivo += monto * ef / tot;
         r.transferenciaMedico += monto * th / tot;
         r.transferenciaPaciente += monto * tp / tot;
@@ -167,14 +169,14 @@ module.exports = {
             const idsVoucher = [...new Set(pagadosCobro.map((h) => h.id_voucher).filter(Boolean))];
             const vouchers = idsVoucher.length ? await HonorariosPagados.findAll({
                 where: { id: idsVoucher },
-                attributes: ['id', 'pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente'],
+                attributes: ['id', 'pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente', 'manejo_cuenta'],
                 raw: true,
             }) : [];
             resumenPagos = { ...repartirPorVoucher(pagadosCobro, vouchers), totalPendiente };
         } else {
             const vouchersDia = await HonorariosPagados.findAll({
                 where: entreGT('fecha_creacion', fechaInicio, fechaFin),
-                attributes: ['pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente'],
+                attributes: ['pago_efectivo', 'pago_transferencia_hospital', 'pago_transferencia_paciente', 'manejo_cuenta'],
                 raw: true,
             });
             const suma = (c) => vouchersDia.reduce((s, v) => s + (parseFloat(v[c]) || 0), 0);
@@ -182,6 +184,7 @@ module.exports = {
                 efectivo: suma('pago_efectivo'),
                 transferenciaMedico: suma('pago_transferencia_hospital'),
                 transferenciaPaciente: suma('pago_transferencia_paciente'),
+                manejoCuenta: suma('manejo_cuenta'),
                 totalPendiente,
             };
         }

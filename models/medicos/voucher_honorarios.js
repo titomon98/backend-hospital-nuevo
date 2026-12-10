@@ -44,6 +44,12 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING(500),
       allowNull: true,
     },
+    // Manejo de cuenta: lo que el hospital retiene de los honorarios (manual, p. ej. 5%).
+    manejo_cuenta: {
+      type: DataTypes.DECIMAL(20, 2),
+      allowNull: false,
+      defaultValue: 0,
+    },
     fecha_creacion: {
       type: DataTypes.DATE,
       allowNull: false

@@ -113,9 +113,14 @@ module.exports = {
         const efectivo = parseFloat(form.pago_efectivo) || 0;
         const transfHospital = parseFloat(form.pago_transferencia_hospital) || 0;
         const transfPaciente = parseFloat(form.pago_transferencia_paciente) || 0;
-        // Lo entregado debe ser exactamente lo seleccionado (al centavo).
-        if (Math.round((efectivo + transfHospital + transfPaciente) * 100) !== Math.round(Number(form.cantidad) * 100)) {
-            return res.status(400).json({ msg: 'El total entregado debe ser igual a la cantidad seleccionada.' });
+        // Manejo de cuenta (manual): se descuenta de los honorarios antes de entregar.
+        const manejo = Math.round((parseFloat(form.manejo_cuenta) || 0) * 100) / 100;
+        if (manejo < 0 || manejo > Number(form.cantidad)) {
+            return res.status(400).json({ msg: 'El manejo de cuenta debe estar entre Q0 y la cantidad seleccionada.' });
+        }
+        // Lo entregado debe ser exactamente lo seleccionado menos el manejo de cuenta (al centavo).
+        if (Math.round((efectivo + transfHospital + transfPaciente) * 100) !== Math.round((Number(form.cantidad) - manejo) * 100)) {
+            return res.status(400).json({ msg: 'El total entregado debe ser igual a la cantidad seleccionada menos el manejo de cuenta.' });
         }
         const datos = {
             id_medico: form.medico.id,
@@ -126,6 +131,7 @@ module.exports = {
             pago_efectivo: efectivo,
             pago_transferencia_hospital: transfHospital,
             pago_transferencia_paciente: transfPaciente,
+            manejo_cuenta: manejo,
             fecha_creacion: restarHoras(new Date(), 6),
             createdAt: new Date(),
             updatedAt: restarHoras(new Date(), 6),
