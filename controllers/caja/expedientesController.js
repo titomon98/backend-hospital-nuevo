@@ -2449,8 +2449,9 @@ module.exports = {
     // siga siendo consistente.
     async editarIngresoActual(req, res) {
         const { id_expediente, fecha, hora, user, user_type } = req.body;
-        if (![1, 3].includes(parseInt(user_type))) {
-            return res.status(403).json({ msg: 'Solo gerencia puede editar la fecha de ingreso' });
+        // Gerencia, admin, enfermeria (9, 10) y medicos internos (11).
+        if (![1, 3, 9, 10, 11].includes(parseInt(user_type))) {
+            return res.status(403).json({ msg: 'No tiene permiso para editar la fecha de ingreso' });
         }
         if (!id_expediente || !fecha || !hora) {
             return res.status(400).json({ msg: 'Datos incompletos: se requiere expediente, fecha y hora' });
