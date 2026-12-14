@@ -585,6 +585,7 @@ module.exports = {
                 }
             ], where: {
                 id_cuenta: id_cuenta,
+                estado: { [Op.ne]: 0 }, // sin los eliminados
             }, order:[[`${criterio}`,`${order}`]],limit,offset})
 
             const response = getPagingData(data, page, limit);
@@ -615,7 +616,20 @@ module.exports = {
                 filas.forEach(f => { f.personal = ''; });
             }
 
-            res.send({total:response.totalItems,last_page:response.totalPages, current_page: page+1, from:response.currentPage,to:response.totalPages,data:filas});
+            // Fecha en hora GT, nombre de quien lo registro y total de todos los servicios de la cuenta.
+            const users = [...new Set(filas.map(f => f.created_by).filter(Boolean))];
+            const [usuarios, totalServicios] = await Promise.all([
+                users.length ? db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }) : [],
+                Consumo.sum('subtotal', { where: { id_cuenta, estado: { [Op.ne]: 0 } } }),
+            ]);
+            const nombreDe = Object.fromEntries(usuarios.map(u => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user]));
+            filas.forEach(f => {
+                f.fecha_hora = fmtUTC(f.createdAt);
+                f.registrado_por = nombreDe[f.created_by] || f.created_by || '';
+            });
+
+            res.send({total:response.totalItems,last_page:response.totalPages, current_page: page+1, from:response.currentPage,to:response.totalPages,data:filas,
+                total_servicios: (Math.round((parseFloat(totalServicios) || 0) * 100) / 100).toFixed(2)});
         } catch (error) {
             console.log(error)
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
