@@ -11,21 +11,42 @@ const { diaCorteGt } = require('../../utils/corteCaja');
 // Tipo de paciente de cada cuenta de laboratorio segun donde estaba al ingresar sus examenes:
 // 'Emergencia' (estancia de emergencia), 'Hospitalizado' (cualquier otra estancia, incluida
 // ambulatoria) o 'Externo' (sin estancia: vino de fuera solo al laboratorio).
+// - Laboratorio puede registrar como "nuevo" (otro expediente, estado 11) a un paciente del
+//   hospital: la estancia se busca tambien por nombre completo o CUI.
+// - Examenes pre-ingreso: cuenta la estancia que empieza hasta 24 h despues del examen.
 // Horarios: detalle_habitaciones.ingreso es UTC; salida es wall-clock GT (+6h para UTC).
 const SEIS_H = 6 * 3600 * 1000;
+const DIA = 24 * 3600 * 1000;
+const nombreClave = (x) => `${(x && x.nombres) || ''} ${(x && x.apellidos) || ''}`.toUpperCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim();
+const cuiValido = (x) => { const v = String((x && x.cui) || '').replace(/\D/g, ''); return v.length >= 8 ? v : null; };
+
 async function tiposPaciente(labCuentas) {
-    const exps = [...new Set(labCuentas.map((c) => c.id_expediente).filter(Boolean))];
-    const estancias = exps.length ? await db.detalle_habitaciones.findAll({
-        where: { estado: 1 },
+    const momento = (c) => {
+        const fechas = (c.examenes_realizados || []).map((e) => new Date(e.createdAt).getTime());
+        return fechas.length ? Math.min(...fechas) : new Date(c.createdAt).getTime();
+    };
+    const tiempos = labCuentas.map(momento);
+    const estancias = tiempos.length ? await db.detalle_habitaciones.findAll({
+        where: {
+            estado: 1,
+            ingreso: { [Op.lte]: new Date(Math.max(...tiempos) + DIA) },
+            [Op.or]: [{ salida: null }, { salida: { [Op.gte]: new Date(Math.min(...tiempos) - SEIS_H) } }],
+        },
         attributes: ['tipo_habitacion', 'ingreso', 'salida'],
-        include: [{ model: db.cuentas, attributes: ['id_expediente'], where: { id_expediente: exps }, required: true }],
+        include: [{ model: db.cuentas, attributes: ['id_expediente'], required: true,
+            include: [{ model: Expediente, attributes: ['nombres', 'apellidos', 'cui'] }] }],
     }) : [];
     const tipos = {};
-    labCuentas.forEach((c) => {
-        const fechas = (c.examenes_realizados || []).map((e) => new Date(e.createdAt).getTime());
-        const t = fechas.length ? Math.min(...fechas) : new Date(c.createdAt).getTime();
-        const e = estancias.find((d) => d.cuenta.id_expediente === c.id_expediente
-            && new Date(d.ingreso).getTime() <= t
+    labCuentas.forEach((c, i) => {
+        const t = tiempos[i];
+        const nom = nombreClave(c.expediente);
+        const cui = cuiValido(c.expediente);
+        const mismo = (d) => d.cuenta.id_expediente === c.id_expediente
+            || (nom && nombreClave(d.cuenta.expediente) === nom)
+            || (cui && cuiValido(d.cuenta.expediente) === cui);
+        const e = estancias.find((d) => mismo(d)
+            && new Date(d.ingreso).getTime() <= t + DIA
             && (!d.salida || new Date(d.salida).getTime() + SEIS_H >= t));
         tipos[c.id] = !e ? 'Externo' : (e.tipo_habitacion === 'Emergencia' ? 'Emergencia' : 'Hospitalizado');
     });
