@@ -592,14 +592,20 @@ module.exports = {
                 await Cuenta.update({ tipo_paciente: resolverCategoria(form) }, { where: { id: form.cuenta } })
                 return res.send({ msg: 'Tarifa de habitación actualizada' })
             }
-            const salida = tiempo.desdeFormulario(form.fecha, form.hora)
-            if (salida.getTime() <= tiempo.ingresoDesdeBD(abierta.ingreso).getTime()) {
-                const numero = abierta.habitacione ? abierta.habitacione.numero : abierta.id_habitacion
-                return res.status(400).json({ msg: `La fecha y hora del cambio debe ser posterior al ingreso a la habitación ${numero}.` })
+            if (form.corregir) {
+                // Correccion (estaba mal asignada): la estancia actual completa pasa a la
+                // nueva habitacion y su tarifa; no se crea traslado ni cambia el ingreso.
+                await abierta.update({ id_habitacion: habitacion.id, tipo_habitacion: habitacion.tipo, costo_base: costo, updated_by: createHabitacion.created_by })
+            } else {
+                const salida = tiempo.desdeFormulario(form.fecha, form.hora)
+                if (salida.getTime() <= tiempo.ingresoDesdeBD(abierta.ingreso).getTime()) {
+                    const numero = abierta.habitacione ? abierta.habitacione.numero : abierta.id_habitacion
+                    return res.status(400).json({ msg: `La fecha y hora del cambio debe ser posterior al ingreso a la habitación ${numero}.` })
+                }
+                await abierta.update({ salida, updated_by: createHabitacion.created_by })
             }
-            await abierta.update({ salida, updated_by: createHabitacion.created_by })
         }
-        await DetalleHabitaciones.create(createHabitacion)
+        if (!(abierta && form.corregir)) await DetalleHabitaciones.create(createHabitacion)
         // Guardar la categoría del paciente en la cuenta (para el corte).
         await Cuenta.update(
             { tipo_paciente: resolverCategoria(form) },
@@ -623,7 +629,7 @@ module.exports = {
                 id: form.habitacion
             }}
         )
-        if (abierta) return res.send({ msg: 'Habitación cambiada' })
+        if (abierta) return res.send({ msg: form.corregir ? 'Habitación corregida' : 'Habitación cambiada' })
         Expediente.update(
         { 
             estado: 1,
