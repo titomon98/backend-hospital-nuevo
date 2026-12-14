@@ -17,7 +17,7 @@ const sinTiposInactivos = async () => {
   return nombres.length ? { [Op.and]: [{ [Op.or]: [{ tipo_examen: null }, { tipo_examen: { [Op.notIn]: nombres } }] }] } : {};
 };
 
-// Precio que paga el paciente: el recargo (sabado tarde / domingo / asueto) reemplaza al normal.
+// Precio que paga el paciente: el recargo (fuera de horario / asueto) reemplaza al normal.
 // Ya no se suma la comision del laboratorio externo: laboratorio registra a mano lo que
 // se le paga al otro laboratorio (en honorarios).
 const precioCobro = (ea, recargo) => {
@@ -31,11 +31,14 @@ const comisiones = async (t) => {
   return (ea) => parseFloat((tipos.find((x) => x.nombre === ea.tipo_examen) || {}).comision) || 0;
 };
 
-// Fuera de horario (hora de Guatemala): sabado despues de la 1:00 PM, domingo todo el dia
-// o asueto: se usa precio_sobrecargo. fecha: la de realizacion del examen (por defecto, ahora).
+// Fuera de horario (hora de Guatemala): de 7:00 PM a 6:59 AM cualquier dia, sabado despues de
+// la 1:00 PM, domingo todo el dia o asueto: se usa precio_sobrecargo.
+// fecha: la de realizacion del examen (por defecto, ahora).
+const fueraDeHorario = (gt) => gt.getHours() >= 19 || gt.getHours() < 7
+  || gt.getDay() === 0 || (gt.getDay() === 6 && gt.getHours() >= 13);
 async function usaRecargo(fecha = new Date()) {
   const gt = new Date(fecha.toLocaleString('en-US', { timeZone: 'America/Guatemala' }));
-  return gt.getDay() === 0 || (gt.getDay() === 6 && gt.getHours() >= 13) || esAsueto(fecha);
+  return fueraDeHorario(gt) || esAsueto(fecha);
 }
 
 // 'YYYY-MM-DDTHH:mm' en hora de Guatemala -> Date; null si no viene o no es valida.
