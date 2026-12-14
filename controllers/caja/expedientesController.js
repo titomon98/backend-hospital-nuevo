@@ -1784,7 +1784,20 @@ module.exports = {
 
         const { limit, offset } = getPagination(page, size);
 
-        var condition = busqueda ? { [Op.or]: [{ [criterio]: { [Op.like]: `%${busqueda}%` }, estado:{[Op.or]:[7,8,9]} }] } : {estado:{[Op.or]:[7,8,9]}} ;
+        // Egresados de cualquier tipo (2, 6, 7, 8, 9...): todo lo que no este internado, incompleto,
+        // fallecido (0) ni sea solo de laboratorio (11).
+        const estado = { [Op.notIn]: [0, 1, 3, 4, 5, 10, 11, 91, 93, 94, 95] };
+        // La busqueda cubre nombre completo, expediente (con o sin guion) y CUI, sin importar el criterio.
+        const q = String(busqueda || '').trim();
+        const like = { [Op.like]: `%${q}%` };
+        const sinGuion = (col) => db.sequelize.where(db.sequelize.fn('REPLACE', db.sequelize.col(col), '-', ''), { [Op.like]: `%${q.replace(/-/g, '')}%` });
+        const condition = q
+            ? { estado, [Op.or]: [
+                { nombres: like }, { apellidos: like }, { cui: like },
+                db.sequelize.where(db.sequelize.fn('CONCAT', db.sequelize.col('nombres'), ' ', db.sequelize.col('apellidos')), like),
+                sinGuion('expediente'),
+            ] }
+            : { estado };
 
         Expediente.findAndCountAll({ where: condition, order:[[`${criterio}`,`${order}`]],limit,offset})
         .then(data => {
