@@ -175,6 +175,7 @@ module.exports = {
     async getAll(req, res) {
         try {
             const data = await Personal.findAll({
+                where: { estado: 1 },
                 attributes: ["id", "nombre", "categoria"],
                 order: [["nombre", "ASC"]]
             });

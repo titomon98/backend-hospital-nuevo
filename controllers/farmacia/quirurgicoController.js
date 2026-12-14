@@ -161,6 +161,7 @@ module.exports = {
     },
     get (req, res) {
         Quirurgico.findAll({
+            where: { estado: 1 },
             attributes: ['id', 'nombre', 'existencia_actual', 'existencia_actual_quirofano', 'existencia_actual_farmacia', 'precio_venta', 'inventariado'],
             include: [{
               model: Presentacion,

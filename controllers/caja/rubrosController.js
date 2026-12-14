@@ -125,7 +125,7 @@ module.exports = {
         });
     },
     get (req, res) {
-        Rubro.findAll({attributes: ['id', 'nombre']})
+        Rubro.findAll({attributes: ['id', 'nombre'], where: { estado: 1 }})
         .then(data => {
             res.send(data);
         })

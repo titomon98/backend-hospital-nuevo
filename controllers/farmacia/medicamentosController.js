@@ -170,7 +170,7 @@ module.exports = {
               model: Presentacion,
               attributes: ['nombre']
             }],
-            where: { anestesico: { [Op.eq]: 1 } } //Para el futuro, por una extraña razón las condiciones están al revés
+            where: { estado: 1, anestesico: { [Op.eq]: 1 } } //Para el futuro, por una extraña razón las condiciones están al revés
         })
         .then(data => {
             res.send(data);
@@ -188,7 +188,7 @@ module.exports = {
               model: Presentacion,
               attributes: ['nombre']
             }],
-            where: { anestesico: { [Op.eq]: 0 } }
+            where: { estado: 1, anestesico: { [Op.eq]: 0 } }
         })
         .then(data => {
             res.send(data);

@@ -306,8 +306,8 @@ module.exports = {
     async getsearchEncargado(req, res) {
         const busqueda = req.query.search;
         const condition = busqueda ? { 
-          nombres: { [Op.like]: `%${busqueda}%` }  // Cambio a Op.like y nombres (plural)
-        } : null;
+          nombres: { [Op.like]: `%${busqueda}%` }, estado: 1
+        } : { estado: 1 };
       
         try {
           const data = await Encargado.findAll({ where: condition });

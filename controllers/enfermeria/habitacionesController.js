@@ -300,7 +300,7 @@ module.exports = {
     },
 
     getAll (req, res) {
-        return Habitaciones.findAll()
+        return Habitaciones.findAll({ where: { estado: { [Op.ne]: 0 } } })
         .then(tipo => res.status(200).send(tipo))
         .catch(error => res.status(400).send(error));
     },
