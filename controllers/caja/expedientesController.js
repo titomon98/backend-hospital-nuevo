@@ -10,6 +10,7 @@ const Medicos = db.medicos
 const Logs = db.log_traslados;
 const DetalleCuentas = db.detalle_cuentas;
 const Op = db.Sequelize.Op;
+const busquedaPaciente = require('../../utils/busquedaPaciente');
 const DetalleHabitaciones = db.detalle_habitaciones;
 
 const Honorario = db.detalle_honorarios
@@ -125,20 +126,6 @@ function ordenExpedientes(criterio, order) {
     if (criterio && criterio !== 'createdAt') return [[criterio, order || 'ASC']];
     const o = order || 'DESC';
     return [['fecha_ingreso_reciente', o], ['hora_ingreso_reciente', o], ['id', o]];
-}
-
-// Busqueda de paciente: nombres, apellidos, nombre completo, CUI y expediente con o sin guion.
-// Columnas calificadas con la tabla para que funcione aunque la consulta tenga includes.
-function busquedaPaciente(busqueda) {
-    const q = String(busqueda || '').trim();
-    if (!q) return {};
-    const like = { [Op.like]: `%${q}%` };
-    const col = (c) => db.sequelize.col(`expedientes.${c}`);
-    return { [Op.or]: [
-        { nombres: like }, { apellidos: like }, { cui: like },
-        db.sequelize.where(db.sequelize.fn('CONCAT', col('nombres'), ' ', col('apellidos')), like),
-        db.sequelize.where(db.sequelize.fn('REPLACE', col('expediente'), '-', ''), { [Op.like]: `%${q.replace(/-/g, '')}%` }),
-    ] };
 }
 
 function filtroAreaCaja(area) {

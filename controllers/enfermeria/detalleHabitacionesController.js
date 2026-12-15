@@ -6,6 +6,7 @@ const Cuenta = db.cuentas
 const Expediente = db.expedientes
 const Op = db.Sequelize.Op;
 const moment = require('moment');
+const busquedaPaciente = require('../../utils/busquedaPaciente');
 
 module.exports = {
     async list(req, res) {
@@ -31,7 +32,7 @@ module.exports = {
         const { limit, offset } = getPagination(Page, Size);
     
         try {
-            const whereClause = {};
+            const whereClause = busquedaPaciente(req.query.search, 'cuenta->expediente');
     
             if (FechaDesde && FechaHasta) {
                 whereClause.createdAt = {
@@ -58,7 +59,8 @@ module.exports = {
                 order: [[Criterio, Order]], // Ordenamos por createdAt DESC
                 limit,
                 offset,
-                where: whereClause 
+                where: whereClause,
+                subQuery: false // el filtro de busqueda va sobre el expediente incluido
             }); 
             const response = getPagingData(data, Page, limit);
             if (response.referido) {
