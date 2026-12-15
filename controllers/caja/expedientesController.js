@@ -1543,10 +1543,12 @@ module.exports = {
                         required: true
                     },
                     {
+                        // No obligatoria (igual que Intensivo/Quirofano/Emergencia): si el cuarto ya
+                        // quedo con otro ocupante, el paciente debe seguir visible para egresarlo.
                         model: Habitaciones,
                         as: 'habitacione',
                         attributes: ['id', 'numero'],
-                        required: true
+                        required: false
                     },
                     {
                         model: Cuenta,
@@ -1566,6 +1568,7 @@ module.exports = {
                     }
                 ],
                 where: condition,
+                distinct: true,
                 order: ordenExpedientes(criterio, order),
                 limit,
                 offset
