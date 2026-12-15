@@ -127,6 +127,20 @@ function ordenExpedientes(criterio, order) {
     return [['fecha_ingreso_reciente', o], ['hora_ingreso_reciente', o], ['id', o]];
 }
 
+// Busqueda de paciente: nombres, apellidos, nombre completo, CUI y expediente con o sin guion.
+// Columnas calificadas con la tabla para que funcione aunque la consulta tenga includes.
+function busquedaPaciente(busqueda) {
+    const q = String(busqueda || '').trim();
+    if (!q) return {};
+    const like = { [Op.like]: `%${q}%` };
+    const col = (c) => db.sequelize.col(`expedientes.${c}`);
+    return { [Op.or]: [
+        { nombres: like }, { apellidos: like }, { cui: like },
+        db.sequelize.where(db.sequelize.fn('CONCAT', col('nombres'), ' ', col('apellidos')), like),
+        db.sequelize.where(db.sequelize.fn('REPLACE', col('expediente'), '-', ''), { [Op.like]: `%${q.replace(/-/g, '')}%` }),
+    ] };
+}
+
 function filtroAreaCaja(area) {
     if (area === 'incompletos') return INCOMPLETO;
     if (area !== 'emergencia' && area !== 'hospitalizacion') return {};
@@ -847,13 +861,7 @@ module.exports = {
 
         const { limit, offset } = getPagination(page, size);
 
-        var condition = busqueda
-        ? { 
-            [Op.or]: [
-                { nombres: { [Op.like]: `%${busqueda}%` }, estado: { [Sequelize.Op.in]: [1, 3, 4, 5, 10] } }
-            ] 
-            } 
-        : { estado: { [Sequelize.Op.in]: [1, 3, 4, 5, 10] } };
+        const condition = { estado: { [Op.in]: [1, 3, 4, 5, 10] }, ...busquedaPaciente(busqueda) };
 
         Expediente.findAndCountAll({
             include: [
@@ -872,6 +880,7 @@ module.exports = {
                 }
             ],
             where: condition,
+            distinct: true,
             order: [[criterio || 'id', order || 'ASC']], // Se asegura de que criterio y order existan
             limit,
             offset
@@ -1787,17 +1796,7 @@ module.exports = {
         // Egresados de cualquier tipo (2, 6, 7, 8, 9...): todo lo que no este internado, incompleto,
         // fallecido (0) ni sea solo de laboratorio (11).
         const estado = { [Op.notIn]: [0, 1, 3, 4, 5, 10, 11, 91, 93, 94, 95] };
-        // La busqueda cubre nombre completo, expediente (con o sin guion) y CUI, sin importar el criterio.
-        const q = String(busqueda || '').trim();
-        const like = { [Op.like]: `%${q}%` };
-        const sinGuion = (col) => db.sequelize.where(db.sequelize.fn('REPLACE', db.sequelize.col(col), '-', ''), { [Op.like]: `%${q.replace(/-/g, '')}%` });
-        const condition = q
-            ? { estado, [Op.or]: [
-                { nombres: like }, { apellidos: like }, { cui: like },
-                db.sequelize.where(db.sequelize.fn('CONCAT', db.sequelize.col('nombres'), ' ', db.sequelize.col('apellidos')), like),
-                sinGuion('expediente'),
-            ] }
-            : { estado };
+        const condition = { estado, ...busquedaPaciente(busqueda) };
 
         Expediente.findAndCountAll({ where: condition, order:[[`${criterio}`,`${order}`]],limit,offset})
         .then(data => {
