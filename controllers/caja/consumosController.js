@@ -480,8 +480,10 @@ module.exports = {
 
     // Elimina (desactiva) un servicio cargado. No hay inventario que reponer; al
     // quedar estado=0 deja de sumar en los totales (que se calculan en vivo).
+    // Gerencia (1) y Administracion (3) en cualquier area; medicos internos (11) solo en Emergencia.
     async deactivateControl (req, res) {
-        if (![1, 3].includes(Number(req.user?.id_tipo_usuario))) {
+        const rol = Number(req.user?.id_tipo_usuario);
+        if (![1, 3, 11].includes(rol)) {
             return res.status(403).json({ msg: 'Solo Gerencia o Administración pueden eliminar servicios' });
         }
         try {
@@ -490,6 +492,13 @@ module.exports = {
             const responsable = req.user?.user ?? req.body.delete.responsable;
             const consumo = await Consumo.findByPk(id);
             if (!consumo) return res.status(404).send('El servicio no existe');
+            if (rol === 11) {
+                const cuenta = await Cuenta.findByPk(consumo.id_cuenta, { attributes: ['id_expediente'] });
+                const exp = cuenta && await Expediente.findByPk(cuenta.id_expediente, { attributes: ['estado'] });
+                if (!exp || Number(exp.estado) !== 5) {
+                    return res.status(403).json({ msg: 'Los médicos internos solo pueden eliminar servicios en Emergencia' });
+                }
+            }
             consumo.estado = 0;
             consumo.updated_by = responsable;
             await consumo.save();
