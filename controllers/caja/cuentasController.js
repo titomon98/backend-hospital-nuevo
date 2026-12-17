@@ -1216,10 +1216,9 @@ module.exports = {
     // expediente. Con egreso, el total de la cuenta (egresoNormal ya lo recalculo); sin egreso,
     // en vivo: todo lo cargado con la habitacion hasta ahora (como la cuenta detallada).
     // Menos el descuento validado, mas el laboratorio de la admision.
+    // Se imprime al egresar (cualquier rol que egresa, como Emergencia); la reimpresion solo
+    // esta en el Panel de Gerencia.
     async reciboProvisional(req, res) {
-        if (![1, 3, 11].includes(Number(req.user?.id_tipo_usuario))) {
-            return res.status(403).json({ msg: 'Solo Gerencia, Administración o médicos internos pueden generar el recibo provisional' });
-        }
         try {
             const expediente = await Expediente.findByPk(req.params.id, { attributes: ['id', 'nombres', 'apellidos', 'estado', 'nombre_factura', 'nit_factura'] });
             const cuenta = expediente && await Cuenta.findOne({ where: { id_expediente: expediente.id }, order: [['createdAt', 'DESC']] });
