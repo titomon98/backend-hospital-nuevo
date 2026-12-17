@@ -1212,6 +1212,47 @@ module.exports = {
         }
     },
 
+    // Datos del recibo provisional (fuera de Emergencia) de la cuenta mas reciente del
+    // expediente. Con egreso, el total de la cuenta (egresoNormal ya lo recalculo); sin egreso,
+    // en vivo: todo lo cargado con la habitacion hasta ahora (como la cuenta detallada).
+    // Menos el descuento validado, mas el laboratorio de la admision.
+    async reciboProvisional(req, res) {
+        if (![1, 3, 11].includes(Number(req.user?.id_tipo_usuario))) {
+            return res.status(403).json({ msg: 'Solo Gerencia, Administración o médicos internos pueden generar el recibo provisional' });
+        }
+        try {
+            const expediente = await Expediente.findByPk(req.params.id, { attributes: ['id', 'nombres', 'apellidos', 'estado', 'nombre_factura', 'nit_factura'] });
+            const cuenta = expediente && await Cuenta.findOne({ where: { id_expediente: expediente.id }, order: [['createdAt', 'DESC']] });
+            if (!cuenta) return res.status(404).json({ msg: 'El paciente no tiene cuenta' });
+            const [items, labs, ultimo] = await Promise.all([
+                cuenta.fecha_egreso ? null : itemsDeCuenta(cuenta.id),
+                labsDeAdmision(expediente.id),
+                DetalleHabitacion.findOne({ where: { id_cuenta: cuenta.id, estado: 1 }, order: [['ingreso', 'DESC']], attributes: ['tipo_habitacion'] }),
+            ]);
+            const cargos = items ? items.reduce((a, it) => a + (Number(it.total) || 0), 0) : (parseFloat(cuenta.total) || 0);
+            const examenes = labs.length
+                ? parseFloat(await db.examenes_realizados.sum('total', { where: { id_cuenta: labs.map((l) => l.id), estado: { [Op.ne]: 4 } } }) || 0)
+                : 0;
+            const tipo = ultimo && ultimo.tipo_habitacion;
+            const concepto = (cuenta.tipo_paciente && cuenta.tipo_paciente !== 'Hospitalización') ? cuenta.tipo_paciente
+                : ['Intensivo', 'Emergencia'].includes(tipo) ? tipo
+                : [3, 93].includes(Number(expediente.estado)) ? 'Quirófano'
+                : 'Hospitalización';
+            return res.json({
+                idCuenta: cuenta.id,
+                nombre: `${expediente.nombres || ''} ${expediente.apellidos || ''}`.trim(),
+                concepto,
+                totalAPagar: +Math.max(0, cargos - Math.min(montoDescuento(cuenta), cargos)).toFixed(2),
+                totalExamenes: +examenes.toFixed(2),
+                nombreFactura: expediente.nombre_factura ?? '',
+                nitFactura: expediente.nit_factura ?? '',
+            });
+        } catch (error) {
+            console.log(error);
+            return res.status(400).json({ msg: 'Error al generar el recibo provisional' });
+        }
+    },
+
     // Abona a hospital y/o honorarios en un solo pago. El monto se aplica primero a
     // hospital y el resto a honorarios (en el orden elegido); se registra un pago
     // por categoria con sus metodos. La cuenta se cierra solo si hospital,

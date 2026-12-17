@@ -75,6 +75,7 @@ module.exports = (router) => {
     router.put('/cuentas/activate', cuentasController.activate);
     router.put('/cuentas/deactivate', cuentasController.deactivate);
     router.get('/cuentas/desgloseCobro/:id', cuentasController.desgloseCobro);
+    router.get('/cuentas/reciboProvisional/:id', cuentasController.reciboProvisional);
     router.put('/cuentas/cobrarCategoria', cuentasController.cobrarCategoria);
     router.get('/cuentas/getSearch', cuentasController.getSearch);
     router.get('/cuentas/getTotales/:area', cuentasController.getTotales);
