@@ -2507,6 +2507,11 @@ module.exports = {
                     where: { id_cuenta: cuenta.id, estado: 1, salida: null },
                     transaction: t,
                 });
+                // Emergencia no tiene categoria: su costo es el derecho de emergencia por horas.
+                if (detalle && detalle.tipo_habitacion === 'Emergencia') {
+                    await t.commit();
+                    return res.status(200).json({ msg: 'La fecha y hora de ingreso se actualizaron correctamente' });
+                }
                 if (detalle && detalle.id_habitacion) {
                     const habitacion = await Habitaciones.findByPk(detalle.id_habitacion, { transaction: t });
                     if (habitacion) {
