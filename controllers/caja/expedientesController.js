@@ -3,6 +3,7 @@ const Sequelize     = require('sequelize');
 const db = require("../../models");
 const tiempo = require("../../utils/tiempo");
 const { costoDetalleHabitacion, opcionesCosto } = require("./consumosController");
+const { montoDescuento } = require("../../utils/descuento");
 const Expediente = db.expedientes;
 const Cuenta = db.cuentas;
 const Habitaciones = db.habitaciones;
@@ -2026,9 +2027,10 @@ module.exports = {
                 sumar(honorarios,           'total')    +
                 costoHabitacion;
 
+            // Descuento validado antes del egreso (desde enfermeria): se resta del pendiente.
             await Cuenta.update({
                 total: costoTotal,
-                pendiente_de_pago: costoTotal,
+                pendiente_de_pago: +(costoTotal - montoDescuento({ ...cuentas[0].get(), total: costoTotal })).toFixed(2),
                 fecha_egreso: req.body.fecha || null,
                 hora_egreso:  req.body.hora  || null,
             }, {
@@ -2333,7 +2335,7 @@ module.exports = {
             // 5. Actualizar Cuenta: totales + campos clínicos del egreso + fecha/hora de salida
             await Cuenta.update({
                 total:             costoTotal,
-                pendiente_de_pago: costoTotal,
+                pendiente_de_pago: +(costoTotal - montoDescuento({ ...cuenta.get(), total: costoTotal })).toFixed(2),
                 fecha_egreso:      fecha ?? null,
                 hora_egreso:       hora  ?? null,
                 motivo:            motivo        ?? cuenta.motivo,

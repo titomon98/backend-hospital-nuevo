@@ -479,20 +479,17 @@ module.exports = {
 
         let condition = {
             estado: 1,
-            "$expediente.solvencia$": 0,
-            [Op.or]: [
-                { solicitud_descuento: 2 },
-                { solicitud_descuento: 3 },
-                { solicitud_descuento: 4 }
-            ],
             [Op.and]: [
                 {
                 [Op.or]: [
-                    { "$expediente.estado$": 0 },
-                    { "$expediente.estado$": 6 },
-                    { "$expediente.estado$": 7 },
-                    { "$expediente.estado$": 8 },
-                    { "$expediente.estado$": 9 }
+                    // Egresados con cuenta por cobrar.
+                    {
+                        "$expediente.solvencia$": 0,
+                        "$expediente.estado$": { [Op.in]: [0, 6, 7, 8, 9] },
+                        solicitud_descuento: { [Op.in]: [2, 3, 4] },
+                    },
+                    // Solicitudes hechas desde enfermeria con el paciente aun internado.
+                    { solicitud_descuento: 2 },
                 ]
                 }
             ]
@@ -524,6 +521,8 @@ module.exports = {
                 // Pendiente real (hospital + honorarios) para que gerencia vea cuanto se debe.
                 const filas = [];
                 for (const c of data.rows) {
+                    // Paciente aun internado: total en vivo (cuenta.total se calcula al egreso). No se guarda.
+                    if (!c.fecha_egreso) c.setDataValue('total', +(await itemsDeCuenta(c.id)).reduce((acc, it) => acc + (Number(it.total) || 0), 0).toFixed(2));
                     const d = await desgloseDe(c);
                     filas.push({ ...c.toJSON(), descuento_monto: d.descuento,
                         pendiente_de_pago: +(d.hospital.pendiente + d.honorarios.pendiente).toFixed(2) });
@@ -915,7 +914,10 @@ module.exports = {
 
             const tipo = Number(form.tipo_descuento) === 1 ? 1 : 0;
             const valor = parseFloat(form.descuento);
-            const total = parseFloat(cuenta.total) || 0;
+            // Sin egreso cuenta.total aun no esta calculado: total en vivo.
+            const total = cuenta.fecha_egreso
+                ? (parseFloat(cuenta.total) || 0)
+                : (await itemsDeCuenta(cuenta.id)).reduce((acc, it) => acc + (Number(it.total) || 0), 0);
             if (!(valor > 0)) return res.status(400).json({ msg: 'El descuento debe ser mayor a 0' });
             if (tipo === 0 && valor > 100) return res.status(400).json({ msg: 'El porcentaje no puede ser mayor a 100' });
             if (tipo === 1 && valor > total) return res.status(400).json({ msg: `El descuento no puede ser mayor al total de la cuenta (Q${total.toFixed(2)})` });
@@ -927,7 +929,8 @@ module.exports = {
             );
             if (!filas) return res.status(409).json({ msg: 'Este descuento ya fue validado' });
 
-            if (solicitud === 1) {
+            // Sin egreso el pendiente lo calcula el egreso (ya resta el descuento).
+            if (solicitud === 1 && cuenta.fecha_egreso) {
                 await cuenta.reload();
                 const d = await desgloseDe(cuenta);
                 await cuenta.update({ pendiente_de_pago: +(d.hospital.pendiente + d.honorarios.pendiente).toFixed(2) });
@@ -1241,7 +1244,11 @@ module.exports = {
                 idCuenta: cuenta.id,
                 nombre: `${expediente.nombres || ''} ${expediente.apellidos || ''}`.trim(),
                 concepto,
-                totalAPagar: +Math.max(0, cargos - Math.min(montoDescuento(cuenta), cargos)).toFixed(2),
+                totalAPagar: +Math.max(0, cargos - Math.min(montoDescuento({ ...cuenta.get(), total: cargos }), cargos)).toFixed(2),
+                cargos: +cargos.toFixed(2),
+                solicitudDescuento: Number(cuenta.solicitud_descuento) || 0,
+                descuento: parseFloat(cuenta.descuento) || 0,
+                tipoDescuento: Number(cuenta.tipo_descuento) || 0,
                 totalExamenes: +examenes.toFixed(2),
                 nombreFactura: expediente.nombre_factura ?? '',
                 nitFactura: expediente.nit_factura ?? '',
