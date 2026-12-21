@@ -2172,6 +2172,13 @@ module.exports = {
                 return res.status(409).json({ msg: 'El paciente ya fue reingresado' });
             }
 
+            // Cuenta anterior aun por cobrar (p. ej. seguro que tarda en pagar): pasa a cuenta
+            // parcial (10) y se cobra en Cuentas parciales por cobrar; la nueva queda activa.
+            await Cuenta.update(
+                { estado: 10, updated_by: responsable },
+                { where: { id_expediente, estado: 1, fecha_egreso: { [Op.ne]: null } }, transaction: t }
+            );
+
             // 2) Crear una cuenta NUEVA (no se reutiliza la anterior).
             const nuevaCuenta = await Cuenta.create({
                 numero: 1,
