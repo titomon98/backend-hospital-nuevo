@@ -10,6 +10,7 @@ const Asueto = db.asuetos
 
 const Op = db.Sequelize.Op;
 const moment = require('moment');
+const { labsDeAdmision } = require('../caja/consumosController');
 
 // Condicion extra (o {}) para no ofrecer examenes de tipos desactivados; tipo_examen NULL si se ofrece.
 const sinTiposInactivos = async () => {
@@ -624,7 +625,9 @@ module.exports = {
         if (!id) {
           return res.status(400).json({ msg: 'El parámetro id_expediente es requerido.' });
         }
-        const cuenta = await Cuenta.findAndCountAll({ where: { id_expediente: id } });
+        // Solo los laboratorios de la admision actual (los mismos que se cobran en la cuenta),
+        // no los de ingresos anteriores del paciente.
+        const cuenta = { rows: await labsDeAdmision(id) };
 
         if (!cuenta.rows || cuenta.rows.length === 0) {
           // Sin cuenta de laboratorio: el paciente no tiene exámenes. Devolver lista vacía

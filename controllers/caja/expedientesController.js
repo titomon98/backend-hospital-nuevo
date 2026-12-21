@@ -45,6 +45,13 @@ const RevisionConsumos = db.revision_consumos;
 // deduce de la descripcion, igual que el borrado individual de consumos. Solo repone
 // productos inventariados; los medicamentos siempre descuentan, quirurgico/comun solo
 // si su producto no es 'NO INVENTARIADO'. No borra las filas (eso lo hace el caller).
+// pago_seguros tiene FK a detalle_pago_cuentas: borrarlo antes que los pagos de la cuenta,
+// si no MySQL rechaza el borrado de una cuenta con pagos de seguro.
+async function borrarPagosSeguro(idsCuentas, t) {
+    const pagos = await DetallePagoCuentas.findAll({ where: { id_cuenta: idsCuentas }, attributes: ['id'], transaction: t });
+    if (pagos.length) await db.pago_seguros.destroy({ where: { id_detalle_pago_cuenta: pagos.map(p => p.id) }, transaction: t });
+}
+
 async function restaurarInventarioDeCuenta(idsCuentas, t) {
     const columnaDe = (descripcion) =>
         (descripcion || '').includes('Quirofano') ? 'existencia_actual_quirofano' : 'existencia_actual_farmacia';
@@ -1877,6 +1884,7 @@ module.exports = {
             if (idsCuentas.length > 0) {
                 // Reponer existencias de los consumos activos antes de borrarlos.
                 const huboConsumos = await restaurarInventarioDeCuenta(idsCuentas, t);
+                await borrarPagosSeguro(idsCuentas, t);
 
                 await Promise.all([
                     DetalleHabitaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
@@ -2597,6 +2605,7 @@ module.exports = {
 
             const idsCuentas = [cuenta.id];
             const huboConsumos = await restaurarInventarioDeCuenta(idsCuentas, t);
+            await borrarPagosSeguro(idsCuentas, t);
 
             await Promise.all([
                 DetalleHabitaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
