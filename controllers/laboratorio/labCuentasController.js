@@ -328,8 +328,42 @@ module.exports = {
     
     async listNoPayDiscountRequest(req, res) {
         try {
-            res.send(await listarPorPaciente(req, { estado: 1, solicitud_descuento: 2 }, false));
+            // 2 = por validar; 1 = validado en cuenta abierta (gerencia lo puede quitar).
+            res.send(await listarPorPaciente(req, { estado: 1, solicitud_descuento: { [Op.in]: [1, 2] } }, false));
         } catch (error) {
+            console.log(error);
+            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
+    },
+
+    // Gerencia quita un descuento validado de cuentas aun abiertas: se revierte lo que la
+    // aprobacion sumo a total_pagado y resto del pendiente. Queda en bitacora.
+    async quitarDescuento(req, res) {
+        if (![1, 2].includes(Number(req.user?.id_tipo_usuario))) return res.status(403).json({ msg: 'Solo gerencia puede quitar descuentos' });
+        const usuario = req.user?.user ?? null;
+        const t = await db.sequelize.transaction();
+        try {
+            const ids = req.body.cuentas?.length ? req.body.cuentas : await cuentasDeLaFila(req.body.id);
+            const cuentas = await Cuenta.findAll({ where: { id: ids, estado: 1, solicitud_descuento: 1 }, transaction: t, lock: t.LOCK.UPDATE });
+            if (!cuentas.length) { await t.rollback(); return res.status(409).json({ msg: 'No hay un descuento validado o la cuenta ya fue pagada' }); }
+            const exp = await Expediente.findByPk(cuentas[0].id_expediente, { attributes: ['nombres', 'apellidos'], transaction: t });
+            for (const c of cuentas) {
+                const parte = q2(c.descuento);
+                await c.update({
+                    solicitud_descuento: 3, descuento: 0, updated_by: usuario,
+                    total_pagado: q2(Math.max(0, (parseFloat(c.total_pagado) || 0) - parte)),
+                    pendiente_de_pago: q2((parseFloat(c.pendiente_de_pago) || 0) + parte),
+                }, { transaction: t });
+                await db.logs_descuentos_quitados.create({
+                    area: 'Laboratorio', id_cuenta: c.id, id_expediente: c.id_expediente,
+                    nombre_paciente: exp ? `${exp.nombres} ${exp.apellidos}` : null,
+                    descuento: parte, tipo_descuento: 1, created_by: usuario,
+                }, { transaction: t });
+            }
+            await t.commit();
+            return res.status(200).json({ msg: 'Descuento quitado' });
+        } catch (error) {
+            await t.rollback();
             console.log(error);
             return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
         }

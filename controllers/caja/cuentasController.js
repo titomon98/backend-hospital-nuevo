@@ -488,8 +488,9 @@ module.exports = {
                         "$expediente.estado$": { [Op.in]: [0, 6, 7, 8, 9] },
                         solicitud_descuento: { [Op.in]: [2, 3, 4] },
                     },
-                    // Solicitudes hechas desde enfermeria con el paciente aun internado.
-                    { solicitud_descuento: 2 },
+                    // Solicitudes hechas desde enfermeria con el paciente aun internado, y
+                    // descuentos validados de cuentas aun sin pagar (para poder quitarlos).
+                    { solicitud_descuento: { [Op.in]: [1, 2] } },
                 ]
                 }
             ]
@@ -894,6 +895,42 @@ module.exports = {
                 console.log(error)
                 res.status(400).send(error)
             })
+    },
+
+    // Gerencia quita un descuento ya validado mientras la cuenta no este pagada (1 abierta,
+    // 10 parcial). Queda en 3 (sin descuento) para poder solicitar otro; se registra en la bitacora.
+    async quitarDescuento(req, res) {
+        if (Number(req.user?.id_tipo_usuario) !== 1) return res.status(403).json({ msg: 'Solo gerencia puede quitar descuentos' });
+        const usuario = req.user?.user ?? null;
+        const t = await db.sequelize.transaction();
+        try {
+            const cuenta = await Cuenta.findByPk(req.body.id, { transaction: t });
+            if (!cuenta) { await t.rollback(); return res.status(404).json({ msg: 'Cuenta no encontrada' }); }
+            const anterior = { descuento: cuenta.descuento, tipo_descuento: cuenta.tipo_descuento };
+            const [filas] = await Cuenta.update(
+                { solicitud_descuento: 3, descuento: 0, tipo_descuento: 0, updated_by: usuario },
+                { where: { id: cuenta.id, solicitud_descuento: 1, estado: { [Op.in]: [1, 10] } }, transaction: t }
+            );
+            if (!filas) { await t.rollback(); return res.status(409).json({ msg: 'La cuenta no tiene un descuento validado o ya fue pagada' }); }
+            // Egresada: el pendiente vuelve a incluir lo descontado (sin egreso lo calcula el egreso).
+            if (cuenta.fecha_egreso) {
+                await cuenta.reload({ transaction: t });
+                const d = await desgloseDe(cuenta);
+                await cuenta.update({ pendiente_de_pago: +(d.hospital.pendiente + d.honorarios.pendiente).toFixed(2) }, { transaction: t });
+            }
+            const exp = await Expediente.findByPk(cuenta.id_expediente, { attributes: ['nombres', 'apellidos'], transaction: t });
+            await db.logs_descuentos_quitados.create({
+                area: 'Hospital', id_cuenta: cuenta.id, id_expediente: cuenta.id_expediente,
+                nombre_paciente: exp ? `${exp.nombres} ${exp.apellidos}` : null,
+                ...anterior, created_by: usuario,
+            }, { transaction: t });
+            await t.commit();
+            return res.status(200).json({ msg: 'Descuento quitado' });
+        } catch (error) {
+            await t.rollback();
+            console.log(error);
+            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
     },
 
     // Descuento de hospital. solicitud_descuento: 2 = caja lo solicita, 1 = gerencia lo

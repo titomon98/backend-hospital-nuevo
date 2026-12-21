@@ -83,6 +83,7 @@ module.exports = (router) => {
     router.post('/cuentas/:id/pagarCuentaParcial', cuentasController.pagarCuentaParcial)
 
     router.post('/cuentas/requestDiscount', cuentasController.DiscountRequest);
+    router.post('/cuentas/quitarDescuento', cuentasController.quitarDescuento);
     router.get('/cuentas/listDiscount', cuentasController.listNoPayDiscountRequest);
     router.get('/cuentas/listCortesPerDate', cuentasController.listCortesPerDate);
     // cierre de caja (3 PM): hospital y laboratorio; roles y validacion en el controller
