@@ -72,7 +72,12 @@ module.exports = {
 
         const { limit, offset } = getPagination(page, size);
 
-        var condition = busqueda ? { [Op.or]: [{ nombre: { [Op.like]: `%${busqueda}%` } }] } : null ;
+        // estado opcional: pestañas Activos (1) / Inactivos (0); sin estado (Excel) trae todos.
+        const estado = req.query.estado;
+        const condition = {
+            ...(busqueda ? { nombre: { [Op.like]: `%${busqueda}%` } } : {}),
+            ...(estado === '0' || estado === '1' ? { estado: Number(estado) } : {}),
+        };
 
         Examenes.findAndCountAll({ where: condition,order:[[`${criterio}`,`${order}`]],limit,offset})
         .then(data => {
