@@ -2414,7 +2414,7 @@ module.exports = {
 
         try {
             const whereExpediente = busqueda
-                ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.in]: ESTADOS_ACTIVOS_HISTORIAL } }
+                ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }, { apellidos: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.in]: ESTADOS_ACTIVOS_HISTORIAL } }
                 : { estado: { [Op.in]: ESTADOS_ACTIVOS_HISTORIAL } };
             Object.assign(whereExpediente, filtroTipoPaciente(req.query.tipo));
 
@@ -2432,7 +2432,10 @@ module.exports = {
                 offset
             });
 
-            const response = getPagingData({ count, rows }, page, limit);
+            // Habitacion que ocupa cada paciente (caja informa a las visitas).
+            const habs = rows.length ? await Habitaciones.findAll({ where: { ocupante: rows.map((r) => r.id) }, attributes: ['ocupante', 'numero'] }) : [];
+            const filas = rows.map((r) => ({ ...r.toJSON(), habitacion: (habs.find((h) => h.ocupante === r.id) || {}).numero ?? null }));
+            const response = getPagingData({ count, rows: filas }, page, limit);
 
             res.send({
                 total: response.totalItems,
