@@ -344,7 +344,8 @@ module.exports = {
             const expediente_id = expediente.id
             let datos_cuenta = {
                 numero: 1,
-                fecha_ingreso: today,
+                // Misma fecha que el expediente (emergencia puede ingresarse con fecha anterior).
+                fecha_ingreso: datos.fecha_ingreso_reciente,
                 hora_ingreso: form.hora,
                 motivo: form.motivo,
                 descripcion: null,
@@ -692,7 +693,10 @@ module.exports = {
             const expediente_id = expediente.id
             let datos_cuenta = {
                 numero: 1,
-                fecha_ingreso: today,
+                // Fecha/hora del formulario (GT). Antes: fecha del servidor sin hora, y la caja
+                // mostraba como ingreso el dia en que se creo la cuenta.
+                fecha_ingreso: form.fecha,
+                hora_ingreso: form.hora,
                 motivo: 'PENDIENTE',
                 descripcion: null,
                 otros: null,

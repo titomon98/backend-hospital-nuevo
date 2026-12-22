@@ -4,6 +4,7 @@ const db = require("../../models");
 const Receta = db.recetas;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
+const { desdeAdmisionActual } = require('../../utils/admision');
 
 module.exports = {
     create(req, res) {
@@ -157,7 +158,7 @@ module.exports = {
         });
     },
 
-    getId (req, res) {
+    async getId (req, res) {
         const getPagingData = (data, page, limit) => {
             const { count: totalItems, rows: referido } = data;
 
@@ -181,12 +182,14 @@ module.exports = {
         const id = req.query.id;
         const { limit, offset } = getPagination(page, size);
 
+        // actual=1 (areas): solo lo del ingreso actual; sin el (historiales) todo.
+        const desde = req.query.actual ? await desdeAdmisionActual(id) : {};
         Receta.findAndCountAll({ include: [
             {
                 model: Expediente,
                 require: true
             }
-        ], where: { id_expediente: id}, order:[[`${criterio}`,`${order}`]],limit,offset})
+        ], where: { ...desde, id_expediente: id}, order:[[`${criterio}`,`${order}`]],limit,offset})
         .then(data => {
 
         console.log('data: '+JSON.stringify(data))
