@@ -112,7 +112,7 @@ module.exports = {
               : null;
           
             return plainItem;
-          }), 'id_quirurgico', 'quirurgico');
+          }), 'id_quirurgico', 'quirurgico', req.query);
       
           // --- Respuesta final coherente ---
           res.json({

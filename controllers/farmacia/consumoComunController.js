@@ -102,7 +102,7 @@ module.exports = {
               : null;
           
             return plainItem;
-          }), 'id_comun', 'comune');
+          }), 'id_comun', 'comune', req.query);
       
           // 📘 Respuesta final coherente
           res.json({

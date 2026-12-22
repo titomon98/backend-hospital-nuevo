@@ -21,7 +21,8 @@ const unicos = (arr) => [...new Set(arr.filter(Boolean))].join(', ');
 // 'dd/mm/aaaa hh:mm' en hora de Guatemala.
 const fechaGT = (d) => (d ? new Date(d).toLocaleString('es-GT', { timeZone: 'America/Guatemala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 
-async function ordenarConsumos(filas, idCol, prodKey) {
+// orden: req.query; criterio 'createdAt' ordena por fecha de registro, si no alfabetico.
+async function ordenarConsumos(filas, idCol, prodKey, orden = {}) {
     const users = [...new Set(filas.flatMap((f) => [f.created_by, f.reviewed_by]).filter(Boolean))];
     const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
         .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
@@ -48,8 +49,12 @@ async function ordenarConsumos(filas, idCol, prodKey) {
             revisado_por: nombre(ultimo.reviewed_by) + (ultimo.reviewed_at ? ` (${fechaGT(ultimo.reviewed_at)})` : ''),
             revision: !ultimo.reviewed_by ? 'pendiente' : Number(ultimo.inconsistente) === 1 ? 'incompleto' : 'completo',
             registros: items.length,
+            // Cada registro del renglon, para elegir cual eliminar.
+            detalle: items.map((i) => ({ id: i.id, cantidad: i.cantidad, created_by: nombre(i.created_by), fecha: fechaGT(i.createdAt) })),
         };
-    }).sort((a, b) => nombreDe(a, prodKey).localeCompare(nombreDe(b, prodKey), 'es', { sensitivity: 'base' }) || a.id - b.id);
+    }).sort(orden.criterio === 'createdAt'
+        ? (a, b) => (String(orden.order).toLowerCase() === 'desc' ? b.id - a.id : a.id - b.id)
+        : (a, b) => nombreDe(a, prodKey).localeCompare(nombreDe(b, prodKey), 'es', { sensitivity: 'base' }) || a.id - b.id);
 }
 
 module.exports = { ordenarConsumos, filtroArea };

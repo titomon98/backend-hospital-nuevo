@@ -99,7 +99,7 @@ module.exports = {
               : null;
           
             return plainItem;
-          }), 'id_medicamento', 'medicamento');
+          }), 'id_medicamento', 'medicamento', req.query);
       
           // --- Respuesta final ---
           res.json({
@@ -206,7 +206,7 @@ module.exports = {
             : null;
         
           return plainItem;
-        }), 'id_medicamento', 'medicamento');
+        }), 'id_medicamento', 'medicamento', req.query);
     
         // --- Respuesta final ---
         res.json({
