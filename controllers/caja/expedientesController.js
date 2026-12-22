@@ -274,6 +274,14 @@ function resolverCategoria(form) {
 // Estados de expediente con el paciente dentro del hospital (incluye cuenta parcial 9x).
 const ESTADOS_INTERNADO = [1, 3, 4, 5, 91, 93, 94, 95];
 
+// Costo base de la habitacion segun la categoria del paciente (cuentas.tipo_paciente).
+const costoPorCategoria = (habitacion, categoria) => ({
+    'Ambulatorio': habitacion.costo_ambulatorio,
+    'Estudio de sueño': habitacion.costo_estudio_de_sueno,
+    'Quimioterapia': habitacion.costo_quimioterapia,
+    'Hospitalización': habitacion.costo_diario,
+})[categoria];
+
 module.exports = {
     create(req, res) {
         const restarHoras = (fecha, horas) => {
@@ -2502,9 +2510,32 @@ module.exports = {
             }
 
             await Expediente.update(
-                { fecha_ingreso_reciente: fecha, hora_ingreso_reciente: hora, updated_by: user },
+                { fecha_ingreso_reciente: fecha, hora_ingreso_reciente: hora, ...(req.body.id_medico ? { id_medico: req.body.id_medico } : {}), updated_by: user },
                 { where: { id: id_expediente }, transaction: t }
             );
+
+            // Correccion de habitacion del ingreso actual (no es traslado): el detalle abierto
+            // pasa a la nueva habitacion desde su mismo ingreso, con la tarifa de la nueva.
+            const id_habitacion = Number(req.body.id_habitacion) || null;
+            const abierto = id_habitacion && await DetalleHabitaciones.findOne({
+                where: { id_cuenta: cuenta.id, estado: 1, salida: null },
+                transaction: t,
+            });
+            if (abierto && abierto.tipo_habitacion !== 'Emergencia' && abierto.id_habitacion !== id_habitacion) {
+                const nueva = await Habitaciones.findOne({ where: { id: id_habitacion, estado: 1, ocupante: null }, transaction: t, lock: t.LOCK.UPDATE });
+                if (!nueva) {
+                    await t.rollback();
+                    return res.status(409).json({ msg: 'La habitación elegida ya no está disponible' });
+                }
+                await Habitaciones.update({ estado: 1, ocupante: null }, { where: { ocupante: id_expediente }, transaction: t });
+                await nueva.update({ estado: 2, ocupante: id_expediente }, { transaction: t });
+                await abierto.update({
+                    id_habitacion: nueva.id,
+                    tipo_habitacion: nueva.tipo,
+                    costo_base: costoPorCategoria(nueva, cuenta.tipo_paciente) ?? nueva.costo_diario,
+                    updated_by: user,
+                }, { transaction: t });
+            }
 
             await cuenta.update({ fecha_ingreso: fecha, hora_ingreso: hora, updated_by: user }, { transaction: t });
 
@@ -2539,14 +2570,8 @@ module.exports = {
                 if (detalle && detalle.id_habitacion) {
                     const habitacion = await Habitaciones.findByPk(detalle.id_habitacion, { transaction: t });
                     if (habitacion) {
-                        const costoPorCategoria = {
-                            'Ambulatorio': habitacion.costo_ambulatorio,
-                            'Estudio de sueño': habitacion.costo_estudio_de_sueno,
-                            'Quimioterapia': habitacion.costo_quimioterapia,
-                            'Hospitalización': habitacion.costo_diario,
-                        };
                         await detalle.update(
-                            { costo_base: costoPorCategoria[categoria], updated_by: user },
+                            { costo_base: costoPorCategoria(habitacion, categoria), updated_by: user },
                             { transaction: t }
                         );
                     }
