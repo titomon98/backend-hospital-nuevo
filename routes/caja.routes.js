@@ -24,7 +24,7 @@ module.exports = (router) => {
     router.get('/venta_libre/:id', ventaLibreController.get);
     router.post('/venta_libre/create', soloRoles(1, 3, 9, 10, 11), ventaLibreController.create);
     router.put('/venta_libre/:id', soloRoles(1), ventaLibreController.update);
-    router.put('/venta_libre/:id/anular', soloRoles(1), ventaLibreController.anular);
+    router.put('/venta_libre/:id/anular', soloRoles(1, 3), ventaLibreController.anular);
     router.put('/venta_libre/:id/cobrar', soloRoles(1, 3, 5, 7), ventaLibreController.cobrar);
 
     //contrato
