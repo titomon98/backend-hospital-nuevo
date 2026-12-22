@@ -114,6 +114,9 @@ module.exports = {
           where: { id: form.id_examenes_almacenados, estado: 1 },
           transaction: t,
         });
+        // Se guardan en el orden en que se seleccionaron (findAll los trae por id del catalogo).
+        const ordenPedido = [].concat(form.id_examenes_almacenados ?? []).map(Number);
+        examenesAlmacenados.sort((a, b) => ordenPedido.indexOf(a.id) - ordenPedido.indexOf(b.id));
         // % de comision del hospital segun el laboratorio (tipo de examen); 0 = propio.
         const comisionDe = await comisiones(t);
         const recargo = await usaRecargo(fechaRealizacion || new Date());
