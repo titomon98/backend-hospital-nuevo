@@ -21,7 +21,8 @@ const nombreClave = (x) => `${(x && x.nombres) || ''} ${(x && x.apellidos) || ''
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim();
 const cuiValido = (x) => { const v = String((x && x.cui) || '').replace(/\D/g, ''); return v.length >= 8 ? v : null; };
 
-async function tiposPaciente(labCuentas) {
+// expedienteDe (opcional): se llena con el expediente de la estancia encontrada por cuenta.
+async function tiposPaciente(labCuentas, expedienteDe = {}) {
     const momento = (c) => {
         const fechas = (c.examenes_realizados || []).map((e) => new Date(e.createdAt).getTime());
         return fechas.length ? Math.min(...fechas) : new Date(c.createdAt).getTime();
@@ -49,6 +50,7 @@ async function tiposPaciente(labCuentas) {
             && new Date(d.ingreso).getTime() <= t + DIA
             && (!d.salida || new Date(d.salida).getTime() + SEIS_H >= t));
         tipos[c.id] = !e ? 'Externo' : (e.tipo_habitacion === 'Emergencia' ? 'Emergencia' : 'Hospitalizado');
+        if (e) expedienteDe[c.id] = e.cuenta.id_expediente;
     });
     return tipos;
 }
@@ -72,7 +74,13 @@ async function cortesLabDelDia(fecha) {
     // laboratorio (ya no dentro de la cuenta del hospital): el corte es solo lo cobrado aqui.
     // Numero de factura de cada cuenta (si existe), igual que el corte del hospital.
     const ids = labCaja.map((c) => c.id);
-    const tipos = await tiposPaciente(labCaja);
+    const expedienteDe = {};
+    const tipos = await tiposPaciente(labCaja, expedienteDe);
+    // Hospitalizados/emergencia: medico tratante = el del expediente de su estancia (no el
+    // laboratorio externo al que se enviaron los examenes). Externos: el referido del examen.
+    const idsExp = [...new Set(Object.values(expedienteDe))];
+    const exps = idsExp.length ? await Expediente.findAll({ where: { id: idsExp }, attributes: ['id'], include: [{ model: db.medicos, as: 'medico', attributes: ['nombre'] }] }) : [];
+    const medicoDe = Object.fromEntries(exps.filter((e) => e.medico).map((e) => [e.id, e.medico.nombre]));
     const facturas = ids.length
         ? await db.facturas.findAll({ where: { id_cuenta_laboratorio: ids }, attributes: ['id', 'numero', 'id_cuenta_laboratorio'], order: [['id', 'ASC']] })
         : [];
@@ -84,7 +92,7 @@ async function cortesLabDelDia(fecha) {
     pagos.forEach((p) => { (pagosDe[p.id_lab_cuenta] = pagosDe[p.id_lab_cuenta] || []).push(p.toJSON()); });
     // Quien cobro y medico (require aqui: labCuentasController carga controladores de caja).
     const { conExamenesYCobrador } = require('./labCuentasController');
-    return (await conExamenesYCobrador(labCaja)).map((c) => ({ ...c, numero_factura: facturaDe[c.id] || null, tipo_paciente: tipos[c.id], detalle_pago: pagosDe[c.id] || [] }));
+    return (await conExamenesYCobrador(labCaja)).map((c) => ({ ...c, medico: medicoDe[expedienteDe[c.id]] || c.medico, numero_factura: facturaDe[c.id] || null, tipo_paciente: tipos[c.id], detalle_pago: pagosDe[c.id] || [] }));
 }
 
 module.exports = {
