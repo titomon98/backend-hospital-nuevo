@@ -282,6 +282,21 @@ const costoPorCategoria = (habitacion, categoria) => ({
     'Hospitalización': habitacion.costo_diario,
 })[categoria];
 
+// Fecha/hora de ingreso del formulario ("2026-12-22" o ISO; "17:45", "17:45:00" o "5:45 PM")
+// -> { fecha: 'YYYY-MM-DD', hora: 'HH:mm:ss', ingreso: Date UTC real de esa hora GT-6 }.
+// null si no se pueden leer. Antes new Date(fecha + ' ' + hora) daba 'Invalid date'.
+function ingresoDeFormulario(fecha, hora) {
+    const f = /^(\d{4}-\d{2}-\d{2})/.exec(String(fecha || ''));
+    const h = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])?/i.exec(String(hora || '').trim());
+    if (!f || !h) return null;
+    let hh = Number(h[1]) % 24;
+    if (h[4] && h[4].toLowerCase() === 'p' && hh < 12) hh += 12;
+    if (h[4] && h[4].toLowerCase() === 'a' && hh === 12) hh = 0;
+    const horaN = `${String(hh).padStart(2, '0')}:${h[2]}:${h[3] || '00'}`;
+    const ingreso = new Date(`${f[1]}T${horaN}-06:00`);
+    return isNaN(ingreso) ? null : { fecha: f[1], hora: horaN, ingreso };
+}
+
 module.exports = {
     create(req, res) {
         const restarHoras = (fecha, horas) => {
@@ -2163,6 +2178,13 @@ module.exports = {
         if (!id_expediente || !form.habitacion || !form.fecha || !form.hora || !form.assignedDoctor) {
             return res.status(400).json({ msg: 'Datos incompletos: se requiere habitacion, fecha, hora y medico' });
         }
+        const ing = ingresoDeFormulario(form.fecha, form.hora);
+        if (!ing) {
+            console.log('reingresoConAsignacion: fecha/hora invalida', { fecha: form.fecha, hora: form.hora });
+            return res.status(400).json({ msg: `Fecha u hora de ingreso inválida (${form.fecha} ${form.hora})` });
+        }
+        form.fecha = ing.fecha;
+        form.hora = ing.hora;
 
         const t = await db.sequelize.transaction();
         try {
@@ -2228,7 +2250,7 @@ module.exports = {
                 id_habitacion: habitacion.id,
                 estado: 1,
                 costo_base: costo,
-                ingreso: new Date(form.fecha + ' ' + form.hora),
+                ingreso: ing.ingreso,
                 salida: null,
                 createdAt: new Date(),
                 updatedAt: restarHoras(new Date(), 6),
@@ -2499,6 +2521,10 @@ module.exports = {
         if (!id_expediente || !fecha || !hora) {
             return res.status(400).json({ msg: 'Datos incompletos: se requiere expediente, fecha y hora' });
         }
+        const ing = ingresoDeFormulario(fecha, hora);
+        if (!ing) {
+            return res.status(400).json({ msg: `Fecha u hora de ingreso inválida (${fecha} ${hora})` });
+        }
 
         const t = await db.sequelize.transaction();
         try {
@@ -2553,7 +2579,7 @@ module.exports = {
             });
             if (primerDetalle) {
                 // Mismo formato que reingreso/asignacion.
-                await primerDetalle.update({ ingreso: new Date(fecha + ' ' + hora), updated_by: user }, { transaction: t });
+                await primerDetalle.update({ ingreso: ing.ingreso, updated_by: user }, { transaction: t });
             }
 
             // Cambio de categoría del paciente (Hospitalización / Ambulatorio / Estudio de
