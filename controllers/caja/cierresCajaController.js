@@ -10,11 +10,17 @@ const Cierre = db.cierres_caja;
 const METODOS = ['efectivo', 'tarjeta', 'recargoTarjeta', 'deposito', 'cheque', 'seguro', 'transferencia'];
 
 // Quien puede hacer el corte (caja, administracion, gerencia) y quien lo valida
-// con su contraseña (gerencia o administracion), por area.
+// con su contraseña (gerencia o administracion), por area. Hospital y honorarios salen
+// de las mismas cuentas cobradas y se cierran/validan por separado: cada uno toma su
+// parte de cada pago (pago.categoria o, si no tiene, la proporcion de campo/total_pagado),
+// igual que metodosPagoPor en Cortes.vue.
 const AREAS = {
-    hospital: { hacen: [1, 3, 7], validan: [1, 3], cortes: cortesDelDia, pagos: (c) => c.detalle_pago_cuentas },
+    hospital: { hacen: [1, 3, 7], validan: [1, 3], cortes: cortesDelDia, pagos: (c) => c.detalle_pago_cuentas, campo: 'total_hospital', categoria: 'hospital' },
+    honorarios: { hacen: [1, 3, 7], validan: [1, 3], cortes: cortesDelDia, pagos: (c) => c.detalle_pago_cuentas, campo: 'total_honorarios', categoria: 'honorarios' },
     laboratorio: { hacen: [2, 4, 8], validan: [2, 4], cortes: cortesLabDelDia, pagos: (c) => c.detalle_pago }
 };
+// Cierres que dependen de los cobros de cuentas de hospital (se rehacen si estos cambian).
+const AREAS_HOSPITAL = ['hospital', 'honorarios'];
 
 const q2 = (n) => Math.round(n * 100) / 100;
 const GERENCIA = [1];
@@ -23,13 +29,20 @@ const EDITABLES = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'transferencia']
 
 // Dinero cobrado en el corte del dia, por metodo de pago (mismo calculo que el PDF).
 async function totalesDelCorte(area, fecha) {
-    const cuentas = await AREAS[area].cortes(fecha);
+    const cfg = AREAS[area];
+    const cuentas = await cfg.cortes(fecha);
     const t = Object.fromEntries(METODOS.map((m) => [m, 0]));
-    cuentas.forEach((c) => (AREAS[area].pagos(c) || []).forEach((p) => {
-        METODOS.forEach((m) => { t[m] += parseFloat(p[m]) || 0; });
-    }));
+    cuentas.forEach((c) => {
+        const pagado = parseFloat(c.total_pagado) || 0;
+        const razon = cfg.campo && pagado > 0 ? (parseFloat(c[cfg.campo]) || 0) / pagado : 0;
+        const factor = (p) => (!cfg.campo ? 1 : p.categoria ? (p.categoria === cfg.categoria ? 1 : 0) : razon);
+        (cfg.pagos(c) || []).forEach((p) => {
+            METODOS.forEach((m) => { t[m] += (parseFloat(p[m]) || 0) * factor(p); });
+        });
+    });
     METODOS.forEach((m) => { t[m] = q2(t[m]); });
-    return { ...t, total: q2(METODOS.reduce((a, m) => a + t[m], 0)), cantidad_cuentas: cuentas.length };
+    const cantidad = cfg.campo ? cuentas.filter((c) => (parseFloat(c[cfg.campo]) || 0) > 0).length : cuentas.length;
+    return { ...t, total: q2(METODOS.reduce((a, m) => a + t[m], 0)), cantidad_cuentas: cantidad };
 }
 
 // Fecha y hora actual de Guatemala (GMT-6, sin horario de verano) como 'YYYY-MM-DDTHH:mm'.
@@ -136,7 +149,7 @@ module.exports = {
                 if (lab) await cuenta.update({ fecha_corte: gt, updated_by: user }, { transaction: t });
                 else await cuenta.update({ fecha_cobro: new Date(gt.getTime() + 6 * 3600 * 1000), updated_by: user }, { transaction: t, silent: true });
                 const dias = [...new Set([diaAnterior, diaNuevo])];
-                const borrados = await Cierre.findAll({ where: { area, fecha: { [Op.in]: dias } }, transaction: t });
+                const borrados = await Cierre.findAll({ where: { area: lab ? area : AREAS_HOSPITAL, fecha: { [Op.in]: dias } }, transaction: t });
                 await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
                 return { dia_corte: diaNuevo, cierres_eliminados: borrados.map((c) => c.fecha) };
             });
@@ -207,7 +220,7 @@ module.exports = {
                     id_detalle_pago: pago.id, id_cuenta: pago.id_cuenta, antes: JSON.stringify(antes), despues: JSON.stringify(despues),
                     motivo, created_by: user, updated_by: user
                 }, { transaction: t });
-                const borrados = dia ? await Cierre.findAll({ where: { area: 'hospital', fecha: dia }, transaction: t }) : [];
+                const borrados = dia ? await Cierre.findAll({ where: { area: AREAS_HOSPITAL, fecha: dia }, transaction: t }) : [];
                 if (borrados.length) await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
                 return { dia_corte: dia, cierres_eliminados: borrados.map((c) => c.fecha) };
             });
