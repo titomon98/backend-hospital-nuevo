@@ -1931,6 +1931,9 @@ module.exports = {
                 }
             }
 
+            // Liberar la habitacion que ocupaba (o tenia reservada) el expediente borrado.
+            await Habitaciones.update({ estado: 1, ocupante: null }, { where: { ocupante: req.body.id }, transaction: t });
+            await Habitaciones.update({ ocupante_previo: null }, { where: { ocupante_previo: req.body.id }, transaction: t });
             await Logs.destroy({ where: { id_expediente: req.body.id }, transaction: t });
             await Cuenta.destroy({ where: { id_expediente: req.body.id }, transaction: t });
             await Expediente.destroy({ where: { id: req.body.id }, transaction: t });
