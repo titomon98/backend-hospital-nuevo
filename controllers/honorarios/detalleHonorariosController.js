@@ -251,6 +251,8 @@ module.exports = {
 
   async updateTotal(req, res) {
     const { id, total, updated_by } = req.body;
+    // Descripcion opcional (p. ej. cambiar a 'Cortesía'); vacia no pisa la actual.
+    const descripcion = typeof req.body.descripcion === 'string' ? req.body.descripcion.trim() : '';
 
     if (!id || total === undefined || total === null) {
       return res.status(400).json({ msg: 'Se requiere el id y el nuevo total' });
@@ -281,7 +283,7 @@ module.exports = {
       const totalCuentaActualizado = parseFloat(cuenta.total) + diferencia;
 
       await Promise.all([
-        detalle.update({ total: nuevoTotal, updated_by: req.user?.user ?? updated_by ?? null }),
+        detalle.update({ total: nuevoTotal, ...(descripcion ? { descripcion } : {}), updated_by: req.user?.user ?? updated_by ?? null }),
         cuenta.update({ total: totalCuentaActualizado })
       ]);
 
