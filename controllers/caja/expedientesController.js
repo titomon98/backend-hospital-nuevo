@@ -2667,8 +2667,9 @@ module.exports = {
                 transaction: t,
             });
             // El area del paciente se determina por expediente.estado (cuenta.tipo no se
-            // usa en el sistema y siempre queda en 1). Hospitalizacion = 1 / 91.
-            if (!expediente || ![1, 91].includes(expediente.estado)) {
+            // usa en el sistema y siempre queda en 1). Cualquier area activa (1/3/4/5 y 9x):
+            // Gerencia elimina desde su panel a pacientes de todas las areas.
+            if (!expediente || !ESTADOS_ACTIVOS_HISTORIAL.includes(expediente.estado)) {
                 await t.rollback();
                 return res.status(400).json({ msg: 'El paciente no está actualmente hospitalizado' });
             }
@@ -2713,7 +2714,7 @@ module.exports = {
                 numero_expediente: expediente ? expediente.expediente : null,
                 nombre_paciente: `${expediente.nombres} ${expediente.apellidos}`,
                 tipo_cuenta: 1,
-                area: 'Hospitalización',
+                area: { 1: 'Hospitalización', 3: 'Quirófano', 4: 'Intensivo', 5: 'Emergencia' }[expediente.estado % 90] || 'Hospitalización',
                 motivo: motivo ?? null,
                 total_cuenta: cuenta.total,
                 tenia_consumos: huboConsumos ? 1 : 0,
