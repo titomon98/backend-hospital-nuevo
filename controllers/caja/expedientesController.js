@@ -1916,12 +1916,12 @@ module.exports = {
 
                 await Promise.all([
                     DetalleHabitaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
-                    Consumo.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
+                    Consumo.unscoped().destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     DetalleCuentas.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     MovimientoComun.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     MovimientoMedicamentos.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     MovimientoQuirurgico.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
-                    DetalleHonorarios.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
+                    DetalleHonorarios.unscoped().destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     DetallePagoCuentas.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     RevisionConsumos.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                     SalaOperaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
@@ -2680,12 +2680,12 @@ module.exports = {
 
             await Promise.all([
                 DetalleHabitaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
-                Consumo.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
+                Consumo.unscoped().destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 DetalleCuentas.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 MovimientoComun.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 MovimientoMedicamentos.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 MovimientoQuirurgico.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
-                DetalleHonorarios.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
+                DetalleHonorarios.unscoped().destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 DetallePagoCuentas.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 RevisionConsumos.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
                 SalaOperaciones.destroy({ where: { id_cuenta: idsCuentas }, transaction: t }),
