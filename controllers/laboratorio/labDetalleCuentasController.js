@@ -14,6 +14,8 @@ const { diaCorteGt } = require('../../utils/corteCaja');
 // - Laboratorio puede registrar como "nuevo" (otro expediente, estado 11) a un paciente del
 //   hospital: la estancia se busca tambien por nombre completo o CUI.
 // - Examenes pre-ingreso: cuenta la estancia que empieza hasta 24 h despues del examen.
+// - Examenes tras el egreso (se registran al salir): cuenta hasta 24 h despues de la salida.
+//   Una salida anterior al ingreso (año mal digitado) se toma como el ingreso.
 // Horarios: detalle_habitaciones.ingreso es UTC; salida es wall-clock GT (+6h para UTC).
 const SEIS_H = 6 * 3600 * 1000;
 const DIA = 24 * 3600 * 1000;
@@ -32,7 +34,7 @@ async function tiposPaciente(labCuentas, expedienteDe = {}) {
         where: {
             estado: 1,
             ingreso: { [Op.lte]: new Date(Math.max(...tiempos) + DIA) },
-            [Op.or]: [{ salida: null }, { salida: { [Op.gte]: new Date(Math.min(...tiempos) - SEIS_H) } }],
+            [Op.or]: [{ salida: null }, { salida: { [Op.gte]: new Date(Math.min(...tiempos) - SEIS_H - DIA) } }, { salida: { [Op.lt]: Sequelize.col('detalle_habitaciones.ingreso') } }],
         },
         attributes: ['tipo_habitacion', 'ingreso', 'salida'],
         include: [{ model: db.cuentas, attributes: ['id_expediente'], required: true,
@@ -48,7 +50,7 @@ async function tiposPaciente(labCuentas, expedienteDe = {}) {
             || (cui && cuiValido(d.cuenta.expediente) === cui);
         const e = estancias.find((d) => mismo(d)
             && new Date(d.ingreso).getTime() <= t + DIA
-            && (!d.salida || new Date(d.salida).getTime() + SEIS_H >= t));
+            && (!d.salida || Math.max(new Date(d.salida).getTime() + SEIS_H, new Date(d.ingreso).getTime()) + DIA >= t));
         tipos[c.id] = !e ? 'Externo' : (e.tipo_habitacion === 'Emergencia' ? 'Emergencia' : 'Hospitalizado');
         if (e) expedienteDe[c.id] = e.cuenta.id_expediente;
     });

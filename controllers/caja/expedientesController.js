@@ -285,6 +285,12 @@ const costoPorCategoria = (habitacion, categoria) => ({
 // Fecha/hora de ingreso del formulario ("2026-12-22" o ISO; "17:45", "17:45:00" o "5:45 PM")
 // -> { fecha: 'YYYY-MM-DD', hora: 'HH:mm:ss', ingreso: Date UTC real de esa hora GT-6 }.
 // null si no se pueden leer. Antes new Date(fecha + ' ' + hora) daba 'Invalid date'.
+// Egreso invalido o anterior al ingreso de la cuenta (p. ej. año mal digitado). Sin ingreso valido no se bloquea.
+function egresoAntesDeIngreso(salida, ingreso) {
+    if (!(salida instanceof Date) || isNaN(salida)) return true;
+    return ingreso instanceof Date && !isNaN(ingreso) && salida < ingreso;
+}
+
 function ingresoDeFormulario(fecha, hora) {
     const f = /^(\d{4}-\d{2}-\d{2})/.exec(String(fecha || ''));
     const h = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])?/i.exec(String(hora || '').trim());
@@ -1978,6 +1984,10 @@ module.exports = {
             order: [['createdAt', 'DESC']],
         });
 
+        if (cuentas.length > 0 && egresoAntesDeIngreso(fechaEgreso, tiempo.desdeFormulario(cuentas[0].fecha_ingreso, cuentas[0].hora_ingreso))) {
+            return res.status(400).json({ msg: `El egreso (${req.body.fecha} ${req.body.hora}) no puede ser antes del ingreso. Revise la fecha.` });
+        }
+
         if (cuentas.length > 0) {
             const id_cuenta = cuentas[0].id;
 
@@ -2322,6 +2332,9 @@ module.exports = {
 
             const salidaDatetime  = tiempo.desdeFormulario(fecha, hora);
             const ingresoDatetime = tiempo.desdeFormulario(cuenta.fecha_ingreso, cuenta.hora_ingreso);
+            if (egresoAntesDeIngreso(salidaDatetime, ingresoDatetime)) {
+                return res.status(400).json({ msg: `El egreso (${fecha} ${hora}) no puede ser antes del ingreso. Revise la fecha.` });
+            }
             const horasTotales = (salidaDatetime - ingresoDatetime) / (1000 * 60 * 60);
             const horasExtra   = Math.ceil(Math.max(horasTotales - 2, 0)); // hora o fracción
 
