@@ -36,7 +36,6 @@ module.exports = (router) => {
     router.get('/contrato/getSearch', contratosController.getSearch);
 
     //revision de consumos
-    router.post('/revisionConsumos/set', revisionConsumosController.set);
     router.post('/revisionConsumos/confirmarConsumo', revisionConsumosController.confirmarConsumo);
     router.get('/revisionConsumos/consumos/:id_cuenta', revisionConsumosController.getConsumosRevision);
     router.get('/revisionConsumos/get/:id_cuenta', revisionConsumosController.get);

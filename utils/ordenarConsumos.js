@@ -23,15 +23,17 @@ const fechaGT = (d) => (d ? new Date(d).toLocaleString('es-GT', { timeZone: 'Ame
 
 // orden: req.query; criterio 'createdAt' ordena por fecha de registro, si no alfabetico.
 async function ordenarConsumos(filas, idCol, prodKey, orden = {}) {
-    const users = [...new Set(filas.flatMap((f) => [f.created_by, f.reviewed_by]).filter(Boolean))];
+    const users = [...new Set(filas.flatMap((f) => [f.created_by, f.reviewed_by, f.admin_reviewed_by]).filter(Boolean))];
     const nombres = users.length ? Object.fromEntries((await db.usuarios.findAll({ where: { user: users }, attributes: ['user', 'nombre', 'apellidos'] }))
         .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user])) : {};
     const nombre = (u) => (u ? nombres[u] || u : '');
 
+    const quien = (u, at) => nombre(u) + (at ? ` (${fechaGT(at)})` : '');
+
     const grupos = new Map();
     for (const f of filas) {
         // Cargo de paquete (sin producto) y revisados: renglon propio.
-        const key = f[idCol] && !f.reviewed_by ? `p${f[idCol]}` : `r${f.id}`;
+        const key = f[idCol] && !f.reviewed_by && !f.admin_reviewed_by ? `p${f[idCol]}` : `r${f.id}`;
         if (!grupos.has(key)) grupos.set(key, []);
         grupos.get(key).push(f);
     }
@@ -46,8 +48,12 @@ async function ordenarConsumos(filas, idCol, prodKey, orden = {}) {
             total: items.reduce((a, i) => a + parseFloat(i.total || 0), 0).toFixed(2),
             precio_venta: precios.length === 1 ? ultimo.precio_venta : 'Varios',
             created_by: unicos(items.map((i) => nombre(i.created_by))),
-            revisado_por: nombre(ultimo.reviewed_by) + (ultimo.reviewed_at ? ` (${fechaGT(ultimo.reviewed_at)})` : ''),
-            revision: !ultimo.reviewed_by ? 'pendiente' : Number(ultimo.inconsistente) === 1 ? 'incompleto' : 'completo',
+            // Dos revisiones independientes: enfermeria y gerencia/administracion (esta puede corregir la cantidad).
+            revision_enfermeria: { estado: ultimo.reviewed_by ? 'completo' : 'pendiente', por: quien(ultimo.reviewed_by, ultimo.reviewed_at) },
+            revision_admin: {
+                estado: !ultimo.admin_reviewed_by ? 'pendiente' : Number(ultimo.inconsistente) === 1 ? 'incompleto' : 'completo',
+                por: quien(ultimo.admin_reviewed_by, ultimo.admin_reviewed_at),
+            },
             registros: items.length,
             // Cada registro del renglon, para elegir cual eliminar.
             detalle: items.map((i) => ({ id: i.id, cantidad: i.cantidad, created_by: nombre(i.created_by), fecha: fechaGT(i.createdAt) })),
@@ -64,14 +70,14 @@ if (require.main === module) {
     (async () => {
         const r = await ordenarConsumos([
             { id: 3, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '1', total: '10.00', precio_venta: '10.00' },
-            { id: 1, id_medicamento: 5, medicamento: { nombre: 'Acetaminofen' }, cantidad: '2', total: '4.00', precio_venta: '2.00', reviewed_by: 'zz', inconsistente: 1 },
+            { id: 1, id_medicamento: 5, medicamento: { nombre: 'Acetaminofen' }, cantidad: '2', total: '4.00', precio_venta: '2.00', admin_reviewed_by: 'zz', inconsistente: 1 },
             { id: 2, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '2', total: '24.00', precio_venta: '12.00' },
             { id: 4, id_medicamento: 7, medicamento: { nombre: 'ketorolaco' }, cantidad: '1', total: '10.00', precio_venta: '10.00', reviewed_by: 'zz' },
         ], 'id_medicamento', 'medicamento');
-        assert.deepStrictEqual(r.map((x) => [x.id, x.cantidad, x.total, x.precio_venta, x.cantidad_ultimo, x.registros, x.revision]), [
-            [1, '2', '4.00', '2.00', '2', 1, 'incompleto'],
-            [3, '3', '34.00', 'Varios', '1', 2, 'pendiente'],
-            [4, '1', '10.00', '10.00', '1', 1, 'completo'],
+        assert.deepStrictEqual(r.map((x) => [x.id, x.cantidad, x.total, x.precio_venta, x.cantidad_ultimo, x.registros, x.revision_enfermeria.estado, x.revision_admin.estado]), [
+            [1, '2', '4.00', '2.00', '2', 1, 'pendiente', 'incompleto'],
+            [3, '3', '34.00', 'Varios', '1', 2, 'pendiente', 'pendiente'],
+            [4, '1', '10.00', '10.00', '1', 1, 'completo', 'pendiente'],
         ]);
         console.log('ordenarConsumos OK');
         await db.sequelize.close();

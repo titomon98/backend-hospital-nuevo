@@ -91,4 +91,11 @@ async function quitarPorcentaje(idHonorario, usuario, t) {
     }, { transaction: t });
 }
 
-module.exports = { agregarPorcentaje, quitarPorcentaje, porcentajeDe, clave };
+// Al cambiar el total del honorario, el % se vuelve a calcular; si laboratorio ya lo cobro, se queda.
+async function recalcularPorcentaje(honorario, idExpediente, usuario, t) {
+    await quitarPorcentaje(honorario.id, usuario, t);
+    const cobrado = await db.examenes_realizados.count({ where: { nota: notaDe(honorario.id) }, transaction: t });
+    return cobrado ? null : agregarPorcentaje(honorario, idExpediente, usuario, t);
+}
+
+module.exports = { agregarPorcentaje, recalcularPorcentaje, quitarPorcentaje, porcentajeDe, clave };

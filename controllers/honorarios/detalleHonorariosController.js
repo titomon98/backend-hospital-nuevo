@@ -282,10 +282,13 @@ module.exports = {
 
       const totalCuentaActualizado = parseFloat(cuenta.total) + diferencia;
 
-      await Promise.all([
-        detalle.update({ total: nuevoTotal, ...(descripcion ? { descripcion } : {}), updated_by: req.user?.user ?? updated_by ?? null }),
-        cuenta.update({ total: totalCuentaActualizado })
-      ]);
+      const usuario = req.user?.user ?? updated_by ?? null;
+      await db.sequelize.transaction(async (t) => {
+        await detalle.update({ total: nuevoTotal, ...(descripcion ? { descripcion } : {}), updated_by: usuario }, { transaction: t });
+        await cuenta.update({ total: totalCuentaActualizado }, { transaction: t });
+        // Laboratorio externo: su % sigue al nuevo monto.
+        if (diferencia !== 0) await labExterno.recalcularPorcentaje(detalle, cuenta.id_expediente, usuario, t);
+      });
 
       return res.status(200).json({ msg: 'Honorario actualizado correctamente', total: nuevoTotal });
     } catch (error) {

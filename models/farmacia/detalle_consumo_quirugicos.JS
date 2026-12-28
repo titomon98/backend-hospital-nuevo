@@ -80,6 +80,13 @@ module.exports = (sequelize, DataTypes) => {
     reviewed_at: { // cuando se reviso (UTC)
       type: DataTypes.DATE,
     },
+    // Segunda revision (gerencia/administracion); reviewed_* es la de enfermeria.
+    admin_reviewed_by: {
+      type: DataTypes.STRING,
+    },
+    admin_reviewed_at: {
+      type: DataTypes.DATE,
+    },
     inconsistente: {
       type: DataTypes.INTEGER,
     },
