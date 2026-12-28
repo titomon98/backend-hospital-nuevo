@@ -30,7 +30,8 @@ const utcAGt = (val) => (val ? moment.utc(val).utcOffset(-360).format('DD/MM/YYY
 const num = (v) => (isNaN(parseFloat(v)) ? 0 : parseFloat(v));
 
 module.exports = {
-  // 4) CENSO DIARIO: pacientes de todas las areas presentes en el dia (ingresos, egresos y siguen).
+  // 4) CENSO DIARIO: pacientes hospitalizados (incluye ambulatorios, quimio y estudios; sin los que solo
+  // estuvieron en emergencia) presentes en el dia (ingresos, egresos y siguen).
   // Lista las estancias cuya habitación estuvo ocupada en el día indicado:
   // ingreso <= fin del día  Y  (salida NULL o salida >= inicio del día).
   async censoDiario(req, res) {
@@ -138,6 +139,7 @@ module.exports = {
       const data = grupos
         // Egresados antes de este dia (su estancia quedo abierta): no estan en el censo.
         .filter(g => { const e = egresoDe(g); return !e || e >= inicioGt; })
+        .filter(g => areaDe(g) !== 'Emergencia')
         .map((g, i) => {
         let cuarto = '';
         if (g.cuartos.size) cuarto = [...g.cuartos].join(', ');

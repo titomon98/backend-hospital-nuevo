@@ -109,6 +109,7 @@ async function datosDelExpediente(idExp, idsCuentas, t) {
 }
 
 const ESTADOS_ACTIVOS_HISTORIAL = [1, 3, 4, 5, 91, 93, 94, 95];
+const ESTADO_LABORATORIO = 11; // externo de laboratorio: nunca estuvo en el hospital
 // Filtro de los 3 de manejo (?tipo=hospitalizados|ambulatorios). Ambulatorio = su cuenta
 // mas reciente es tipo_paciente 'Ambulatorio'; el resto (incluye cuentas viejas sin
 // tipo_paciente) cuenta como hospitalizado.
@@ -177,8 +178,8 @@ async function clasificarHistorial(req, res, soloEmergencia) {
 
     try {
         const whereExpediente = busqueda
-            ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.notIn]: ESTADOS_ACTIVOS_HISTORIAL } }
-            : { estado: { [Op.notIn]: ESTADOS_ACTIVOS_HISTORIAL } };
+            ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.notIn]: [...ESTADOS_ACTIVOS_HISTORIAL, ESTADO_LABORATORIO] } }
+            : { estado: { [Op.notIn]: [...ESTADOS_ACTIVOS_HISTORIAL, ESTADO_LABORATORIO] } };
         Object.assign(whereExpediente, filtroTipoPaciente(req.query.tipo));
 
         // Traemos todos los expedientes históricos que cumplan la búsqueda
@@ -2295,7 +2296,7 @@ module.exports = {
 
     async egresoEmergencia(req, res) {
         const { id, fecha, hora, user } = req.body;
-        const { motivo, diagnostico, tratamiento, observaciones } = req.body.egreso || {};
+        const { motivo, diagnostico, tratamiento, observaciones, observaciones_emergencia } = req.body.egreso || {};
         if (!fecha || !hora) {
             return res.status(400).json({ msg: 'Ingrese la fecha y la hora de egreso' });
         }
@@ -2399,6 +2400,7 @@ module.exports = {
                 descripcion:       diagnostico   ?? cuenta.descripcion,
                 otros:             tratamiento   ?? cuenta.otros,
                 motivo_egreso:     observaciones ?? cuenta.motivo_egreso,
+                observaciones_emergencia, // undefined: se queda la que ya tenia
                 updated_by:        user,
             }, {
                 where: { id: id_cuenta }

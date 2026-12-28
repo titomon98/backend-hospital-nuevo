@@ -8,6 +8,10 @@ const db = require('../models');
 
 // Por texto, no por lista: ya existen 'Laboratorio', 'Banco de Sangre' y 'LABORATORIO DE REFERENCIA'.
 const ES_LABORATORIO = /laboratorio|banco de sangre/i;
+// Gerencia: 20% para todos (28/12/2026), aunque el laboratorio no tenga % en tipo_examenes.
+// El Biomedico es el laboratorio propio del hospital: no lleva.
+const PCT_DEFECTO = 20;
+const ES_PROPIO = /biom[eé]dico/i;
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const notaDe = (idHonorario) => `honorario:${idHonorario}`;
 
@@ -15,15 +19,16 @@ const notaDe = (idHonorario) => `honorario:${idHonorario}`;
 const clave = (n) => String(n || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/\bLABORATORIO\b|\bLAB\b\.?|\bHOSPITAL\b/g, '').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
-// { nombre, pct } si el medico es un laboratorio externo con % configurado; si no, null.
+// { nombre, pct } si el medico es un laboratorio externo; si no, null. El % de tipo_examenes
+// (mismo nombre) manda sobre el 20% general.
 async function porcentajeDe(idMedico, t) {
     const medico = await db.medicos.findByPk(idMedico, {
         attributes: ['nombre'], include: [{ model: db.especialidades, attributes: ['nombre'] }], transaction: t,
     });
-    if (!medico || !medico.especialidade || !ES_LABORATORIO.test(medico.especialidade.nombre)) return null;
+    if (!medico || !medico.especialidade || !ES_LABORATORIO.test(medico.especialidade.nombre) || ES_PROPIO.test(medico.nombre)) return null;
     const tipos = await db.tipo_examenes.findAll({ attributes: ['nombre', 'comision'], transaction: t });
     const tipo = tipos.find((x) => parseFloat(x.comision) > 0 && clave(x.nombre) === clave(medico.nombre));
-    return tipo ? { nombre: medico.nombre, pct: parseFloat(tipo.comision) } : null;
+    return { nombre: medico.nombre, pct: tipo ? parseFloat(tipo.comision) : PCT_DEFECTO };
 }
 
 // Agrega el % del honorario como examen en la cuenta de laboratorio abierta del paciente

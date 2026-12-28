@@ -1300,7 +1300,7 @@ module.exports = {
             const cuenta = await Cuenta.findOne({
                 where: { id_expediente: id },
                 order: [['createdAt', 'DESC']],
-                attributes: ['id', 'motivo', 'motivo_egreso', 'descripcion', 'otros', 'fecha_ingreso', 'hora_ingreso', 'fecha_egreso', 'hora_egreso', 'numero_emergencia', 'createdAt', 'created_by'],
+                attributes: ['id', 'motivo', 'motivo_egreso', 'observaciones_emergencia', 'descripcion', 'otros', 'fecha_ingreso', 'hora_ingreso', 'fecha_egreso', 'hora_egreso', 'numero_emergencia', 'createdAt', 'created_by'],
             });
 
             if (!cuenta) {
@@ -1463,7 +1463,7 @@ module.exports = {
                 motivo:        cuenta.motivo        ?? '',
                 diagnostico:   cuenta.descripcion   ?? '',
                 tratamiento:   cuenta.otros         ?? '',
-                observaciones: cuenta.motivo_egreso ?? '',
+                observaciones: cuenta.observaciones_emergencia ?? '',
                 medico:        nombreMedico,
                 medicoInterno: medicoInterno,
                 seHospitaliza: false,

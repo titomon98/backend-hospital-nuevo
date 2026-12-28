@@ -55,6 +55,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true
     },
+    observaciones_emergencia: { // al pie de la hoja de emergencia
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
     descripcion: {
         type: DataTypes.STRING,
     },

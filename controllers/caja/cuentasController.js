@@ -664,7 +664,8 @@ module.exports = {
 
     updateMotivoEgreso(req, res) {
         Cuenta.update(
-            { motivo_egreso: req.body.motivo_egreso },
+            // undefined (otras areas): Sequelize no toca la columna.
+            { motivo_egreso: req.body.motivo_egreso, observaciones_emergencia: req.body.observaciones_emergencia },
             { where: { 
                 id_expediente: req.body.id,
                 estado: 1
