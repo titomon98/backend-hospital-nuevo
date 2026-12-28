@@ -11,6 +11,7 @@ const Asueto = db.asuetos
 const Op = db.Sequelize.Op;
 const moment = require('moment');
 const { labsDeAdmision } = require('../caja/consumosController');
+const { numeroLaboratorio } = require('../../utils/numeroExpediente');
 
 // Condicion extra (o {}) para no ofrecer examenes de tipos desactivados; tipo_examen NULL si se ofrece.
 const sinTiposInactivos = async () => {
@@ -87,7 +88,6 @@ module.exports = {
         return nuevaFecha;
       }
 
-      const today = new Date();
       let form = req.body.form;
       const usuario = req.user?.user ?? req.body.user;
       const esExterno = form.examenExterior == true || form.examenExterior == 'true';
@@ -152,10 +152,6 @@ module.exports = {
             created_by: usuario,
             updated_by: usuario,
           }, { transaction: t });
-          await expediente.update(
-            { expediente: `${today.getFullYear()}-${String(expediente.id).padStart(4, '0')}` },
-            { transaction: t }
-          );
           id_expediente = expediente.id;
           nombreExpediente = `${form.nombre} ${form.apellido}`;
         }
@@ -227,6 +223,7 @@ module.exports = {
         );
 
         await t.commit();
+        if (esNuevo) await numeroLaboratorio(id_expediente).catch(err => console.error(err));
         return res.send(examenesCreados);
       } catch (error) {
         await t.rollback();

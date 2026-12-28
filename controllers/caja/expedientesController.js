@@ -12,6 +12,7 @@ const Logs = db.log_traslados;
 const DetalleCuentas = db.detalle_cuentas;
 const Op = db.Sequelize.Op;
 const busquedaPaciente = require('../../utils/busquedaPaciente');
+const { numeroHospital } = require('../../utils/numeroExpediente');
 const DetalleHabitaciones = db.detalle_habitaciones;
 
 const Honorario = db.detalle_honorarios
@@ -407,18 +408,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            const year = today.getFullYear();
-            let resto
-            var idFormateado = String(expediente_id).padStart(4, '0');
-            resto = year + '-' + idFormateado
-            Expediente.update(
-                {
-                    expediente: resto
-                },
-                { where: { 
-                    id: expediente_id
-                }}
-            )
+            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -557,18 +547,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            const year = today.getFullYear();
-            let resto
-            var idFormateado = String(expediente_id).padStart(4, '0');
-            resto = year + '-' + idFormateado
-            Expediente.update(
-                {
-                    expediente: resto
-                },
-                { where: { 
-                    id: expediente_id
-                }}
-            )
+            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -768,18 +747,7 @@ module.exports = {
                 }}
             )
             //Actualizar expediente
-            const year = today.getFullYear();
-            let resto
-            var idFormateado = String(expediente_id).padStart(4, '0');
-            resto = year + '-' + idFormateado
-            Expediente.update(
-                {
-                    expediente: resto
-                },
-                { where: { 
-                    id: expediente_id
-                }}
-            )
+            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -1127,18 +1095,7 @@ module.exports = {
                     { where: { 
                         id: form.id 
                     } }).then(()=>{
-                        const year = today.getFullYear();
-                        let resto
-                        var idFormateado = String(form.id).padStart(4, '0');
-                        resto = year + '-' + idFormateado
-                        Expediente.update(
-                            {
-                                expediente: resto
-                            },
-                            { where: { 
-                                id: form.id 
-                            }}
-                        ).then(()=>{
+                        numeroHospital(form.id, today.getFullYear()).then(()=>{
                             let datos_cuenta = {
                                 numero: 1,
                                 fecha_ingreso: today,
