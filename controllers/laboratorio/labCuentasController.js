@@ -9,7 +9,7 @@ const detalleCuentas = db.lab_detalle_cuentas;
 const Seguro = db.seguros;
 const PagoSeguro = db.lab_pago_seguros;
 const Op = db.Sequelize.Op;
-const { diaCorteGt } = require("../../utils/corteCaja");
+const { rangoCorteGt } = require("../../utils/corteCaja");
 const examenes = db.examenes_realizados;
 
 // Si el paciente ya egreso y en la caja del hospital solo faltaba el laboratorio,
@@ -245,7 +245,7 @@ module.exports = {
         const fechaPago = req.query.fecha_corte;
         var condition = { estado: 0 };
         // Corte de 3 PM a 3 PM (ver utils/corteCaja).
-        if (fechaPago) condition[Op.and] = [Sequelize.where(Sequelize.literal(diaCorteGt('lab_cuentas.fecha_corte')), fechaPago)];
+        if (fechaPago) condition.fecha_corte = rangoCorteGt(fechaPago);
         if (busqueda) condition[Op.or] = [{ '$expediente.nombres$': { [Op.like]: `%${busqueda}%` } }, { '$expediente.apellidos$': { [Op.like]: `%${busqueda}%` } }];
 
         Cuenta.findAndCountAll({ 
@@ -277,7 +277,7 @@ module.exports = {
         });
     },
 
-    listPay(req, res) {
+    async listPay(req, res) {
         const getPagingData = (data, page, limit) => {
             const { count: totalItems, rows: referido } = data;
 
@@ -303,10 +303,20 @@ module.exports = {
         const { limit, offset } = getPagination(page, size);
 
         // Busca por numero de cuenta, nombre del paciente o numero de factura.
+        let facturas = [];
+        try {
+            if (busqueda) facturas = await db.facturas.findAll({
+                where: { estado: 1, numero: { [Op.like]: `%${busqueda}%` }, id_cuenta_laboratorio: { [Op.ne]: null } },
+                attributes: ['id_cuenta_laboratorio'], raw: true
+            });
+        } catch (error) {
+            console.error(error);
+            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
         var condition = busqueda ? { estado: 0, [Op.or]: [
             { id: { [Op.like]: `%${busqueda}%` } },
             Sequelize.where(Sequelize.fn('CONCAT', Sequelize.col('expediente.nombres'), ' ', Sequelize.fn('COALESCE', Sequelize.col('expediente.apellidos'), '')), { [Op.like]: `%${busqueda}%` }),
-            { id: { [Op.in]: Sequelize.literal(`(SELECT id_cuenta_laboratorio FROM facturas WHERE estado = 1 AND numero LIKE ${db.sequelize.escape(`%${busqueda}%`)})`) } }
+            { id: facturas.map(f => f.id_cuenta_laboratorio) }
         ] } : { estado: 0 }
         Cuenta.findAndCountAll({ 
             include: [

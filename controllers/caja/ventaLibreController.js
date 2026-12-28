@@ -1,6 +1,6 @@
 'use strict'
 const db = require("../../models");
-const { diaCorteUtc } = require('../../utils/corteCaja');
+const { rangoCorteUtc } = require('../../utils/corteCaja');
 const Op = db.Sequelize.Op;
 const Venta = db.venta_libre_cuentas;
 const Detalle = db.venta_libre_detalles;
@@ -110,13 +110,11 @@ async function moverInventario(filas, signo, t) {
     for (const f of filas) {
         if (!f.inventariado) continue;
         const n = Math.round(Number(f.cantidad));
-        const where = { id: f.id_item };
-        if (signo < 0) where.existencia_actual_farmacia = { [Op.gte]: n };
-        const [afectadas] = await INVENTARIO[f.tipo].update(
-            { existencia_actual_farmacia: db.sequelize.literal(`COALESCE(existencia_actual_farmacia, 0) ${signo < 0 ? '-' : '+'} ${n}`) },
-            { where, transaction: t }
-        );
-        if (!afectadas) throw error400(`No hay suficiente existencia de "${f.descripcion}"`);
+        // Fila bloqueada hasta el commit: dos ventas a la vez no descuentan lo mismo.
+        const item = await INVENTARIO[f.tipo].findByPk(f.id_item, { transaction: t, lock: t.LOCK.UPDATE });
+        const existencia = item ? (item.existencia_actual_farmacia ?? 0) : 0;
+        if (!item || (signo < 0 && existencia < n)) throw error400(`No hay suficiente existencia de "${f.descripcion}"`);
+        await item.update({ existencia_actual_farmacia: existencia + signo * n }, { transaction: t });
     }
 }
 
@@ -149,7 +147,7 @@ async function cobradasDelDia(fecha) {
         include: INCLUDE_COMPRADOR,
         where: {
             estado: COBRADA,
-            [Op.and]: db.sequelize.where(db.sequelize.literal(diaCorteUtc('fecha_cobro')), fecha)
+            fecha_cobro: rangoCorteUtc(fecha)
         },
         order: [['fecha_cobro', 'ASC']]
     });

@@ -114,11 +114,12 @@ const ESTADO_LABORATORIO = 11; // externo de laboratorio: nunca estuvo en el hos
 // Filtro de los 3 de manejo (?tipo=hospitalizados|ambulatorios). Ambulatorio = su cuenta
 // mas reciente es tipo_paciente 'Ambulatorio'; el resto (incluye cuentas viejas sin
 // tipo_paciente) cuenta como hospitalizado.
-function filtroTipoPaciente(tipo) {
+async function filtroTipoPaciente(tipo) {
     if (tipo !== 'hospitalizados' && tipo !== 'ambulatorios') return {};
-    const ambulatorios = db.sequelize.literal(`(SELECT c.id_expediente FROM cuentas c
-        WHERE c.tipo_paciente = 'Ambulatorio'
-          AND c.id = (SELECT MAX(c2.id) FROM cuentas c2 WHERE c2.id_expediente = c.id_expediente))`);
+    // Ordenadas por id: en el Map queda la mas reciente de cada expediente.
+    const cuentas = await Cuenta.findAll({ attributes: ['id_expediente', 'tipo_paciente'], order: [['id', 'ASC']], raw: true });
+    const ultimoTipo = new Map(cuentas.map(c => [c.id_expediente, c.tipo_paciente]));
+    const ambulatorios = [...ultimoTipo].filter(([id, t]) => id && t === 'Ambulatorio').map(([id]) => id);
     return { id: { [tipo === 'ambulatorios' ? Op.in : Op.notIn]: ambulatorios } };
 }
 
@@ -138,13 +139,16 @@ function ordenExpedientes(criterio, order) {
     return [['fecha_ingreso_reciente', o], ['hora_ingreso_reciente', o], ['id', o]];
 }
 
-function filtroAreaCaja(area) {
+async function filtroAreaCaja(area) {
     if (area === 'incompletos') return INCOMPLETO;
     if (area !== 'emergencia' && area !== 'hospitalizacion') return {};
-    const soloEmergencia = db.sequelize.literal(`(SELECT c.id_expediente FROM cuentas c
-        JOIN detalle_habitaciones dh ON dh.id_cuenta = c.id
-        GROUP BY c.id_expediente
-        HAVING SUM(COALESCE(dh.tipo_habitacion, '') <> 'Emergencia') = 0)`);
+    const estancias = await DetalleHabitaciones.findAll({
+        attributes: ['tipo_habitacion'],
+        include: [{ model: Cuenta, attributes: ['id_expediente'], required: true }],
+        raw: true
+    });
+    const conOtraArea = new Set(estancias.filter(e => e.tipo_habitacion !== 'Emergencia').map(e => e['cuenta.id_expediente']));
+    const soloEmergencia = [...new Set(estancias.map(e => e['cuenta.id_expediente']))].filter(id => id && !conOtraArea.has(id));
     return area === 'emergencia'
         ? { [Op.or]: [
             { estado: { [Op.in]: ESTADOS_EMERGENCIA } },
@@ -181,7 +185,7 @@ async function clasificarHistorial(req, res, soloEmergencia) {
         const whereExpediente = busqueda
             ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.notIn]: [...ESTADOS_ACTIVOS_HISTORIAL, ESTADO_LABORATORIO] } }
             : { estado: { [Op.notIn]: [...ESTADOS_ACTIVOS_HISTORIAL, ESTADO_LABORATORIO] } };
-        Object.assign(whereExpediente, filtroTipoPaciente(req.query.tipo));
+        Object.assign(whereExpediente, await filtroTipoPaciente(req.query.tipo));
 
         // Traemos todos los expedientes históricos que cumplan la búsqueda
         const expedientesCandidatos = await Expediente.findAll({
@@ -757,7 +761,7 @@ module.exports = {
                     
     },
 
-    list(req, res) {
+    async list(req, res) {
         const getPagingData = (data, page, limit) => {
             const { count: totalItems, rows: referido } = data;
 
@@ -784,11 +788,18 @@ module.exports = {
 
         const { limit, offset } = getPagination(page, size);
 
+        let filtroArea;
+        try {
+            filtroArea = await filtroAreaCaja(req.query.area);
+        } catch (error) {
+            console.error(error);
+            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
         const condition = {
             [Op.and]: [
                 { estado: { [Op.gte]: 0, [Op.ne]: 11 } },
                 busqueda ? { nombres: { [Op.like]: `%${busqueda}%` } } : {},
-                filtroAreaCaja(req.query.area)
+                filtroArea
             ]
         };
 
@@ -2421,7 +2432,7 @@ module.exports = {
             const whereExpediente = busqueda
                 ? { [Op.or]: [{ nombres: { [Op.like]: `%${busqueda}%` } }, { apellidos: { [Op.like]: `%${busqueda}%` } }], estado: { [Op.in]: ESTADOS_ACTIVOS_HISTORIAL } }
                 : { estado: { [Op.in]: ESTADOS_ACTIVOS_HISTORIAL } };
-            Object.assign(whereExpediente, filtroTipoPaciente(req.query.tipo));
+            Object.assign(whereExpediente, await filtroTipoPaciente(req.query.tipo));
 
             const { count, rows } = await Expediente.findAndCountAll({
                 where: whereExpediente,

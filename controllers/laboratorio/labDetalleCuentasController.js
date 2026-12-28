@@ -6,7 +6,7 @@ const Cuenta = db.lab_cuentas;
 const Expediente = db.expedientes;
 const Op = db.Sequelize.Op;
 const ExamenesRealizados = db.examenes_realizados;
-const { diaCorteGt } = require('../../utils/corteCaja');
+const { rangoCorteGt } = require('../../utils/corteCaja');
 
 // Tipo de paciente de cada cuenta de laboratorio segun donde estaba al ingresar sus examenes:
 // 'Emergencia' (estancia de emergencia), 'Hospitalizado' (cualquier otra estancia, incluida
@@ -65,10 +65,8 @@ async function cortesLabDelDia(fecha) {
     const labCaja = await Cuenta.findAll({
         include: [{ model: ExamenesRealizados }, { model: Expediente }],
         where: {
-            [Op.and]: [
-                { estado: 0 },
-                Sequelize.where(Sequelize.literal(diaCorteGt('lab_cuentas.fecha_corte')), fecha),
-            ]
+            estado: 0,
+            fecha_corte: rangoCorteGt(fecha)
         }
     });
 

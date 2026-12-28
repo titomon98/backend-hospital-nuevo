@@ -6,7 +6,7 @@ const tiempo = require("../../utils/tiempo");
 const { montoDescuento } = require("../../utils/descuento");
 const { itemsDeCuenta, labsDeAdmision } = require("./consumosController");
 const { cobradasDelDia } = require("./ventaLibreController");
-const { diaCorteUtc } = require("../../utils/corteCaja");
+const { rangoCorteUtc } = require("../../utils/corteCaja");
 const Cuenta = db.cuentas;
 const Expediente = db.expedientes;
 const detallePagoCuentas = db.detalle_pago_cuentas;
@@ -163,9 +163,10 @@ async function cortesDelDia(fecha) {
             { model: db.detalle_pago_cuentas }
         ],
         where: {
-            [Op.and]: [
-                { estado: 0 },
-                Sequelize.where(Sequelize.literal(diaCorteUtc('COALESCE(cuentas.fecha_cobro, cuentas.updatedAt)')), fecha)
+            estado: 0,
+            [Op.or]: [
+                { fecha_cobro: rangoCorteUtc(fecha) },
+                { fecha_cobro: null, updatedAt: rangoCorteUtc(fecha) }
             ]
         }
     });
@@ -1225,10 +1226,10 @@ module.exports = {
             const activa = await Cuenta.findOne({ where: { id_expediente: cuenta.id_expediente, estado: 1 }, transaction: t });
             if (!activa) {
                 await abrirCuentaDesdeCorte(cuenta, fechaCorte, horaCorte, usuario, t);
-                await Expediente.update(
-                    { estado: db.sequelize.literal('estado - 90'), updated_by: usuario },
-                    { where: { id: cuenta.id_expediente, estado: { [Op.gte]: 90 } }, transaction: t }
-                );
+                const expediente = await Expediente.findByPk(cuenta.id_expediente, { transaction: t, lock: t.LOCK.UPDATE });
+                if (expediente && expediente.estado >= 90) {
+                    await expediente.update({ estado: expediente.estado - 90, updated_by: usuario }, { transaction: t });
+                }
             }
 
             await t.commit();

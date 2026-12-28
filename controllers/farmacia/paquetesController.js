@@ -377,17 +377,11 @@ module.exports = {
                 if (movsComun.length) await MovimientoComun.bulkCreate(movsComun, { transaction: t });
                 if (movsQuirurgico.length) await MovimientoQuirurgico.bulkCreate(movsQuirurgico, { transaction: t });
 
-                // Descuenta existencias con 1 UPDATE por tabla (CASE) en vez de N updates.
-                // Los valores son enteros (parseInt), sin riesgo de inyeccion.
+                // Descuenta existencias: un decrement por producto.
                 for (const [tabla, mapa] of Object.entries(decrementos)) {
-                    const ids = Object.keys(mapa);
-                    if (!ids.length) continue;
-                    const casos = ids.map(id => `WHEN ${parseInt(id, 10)} THEN ${parseInt(mapa[id], 10)}`).join(' ');
-                    const idList = ids.map(id => parseInt(id, 10)).join(',');
-                    await db.sequelize.query(
-                        `UPDATE \`${tabla}\` SET \`existencia_actual_quirofano\` = \`existencia_actual_quirofano\` - CASE \`id\` ${casos} ELSE 0 END WHERE \`id\` IN (${idList})`,
-                        { transaction: t }
-                    );
+                    for (const [id, by] of Object.entries(mapa)) {
+                        await db[tabla].decrement('existencia_actual_quirofano', { by, where: { id }, transaction: t });
+                    }
                 }
 
                 await cuenta.update({ total: nuevoTotal.toFixed(2) }, { transaction: t });

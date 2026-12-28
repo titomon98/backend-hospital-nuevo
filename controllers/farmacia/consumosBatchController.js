@@ -69,10 +69,12 @@ module.exports = {
 
             // Descuenta existencia con piso en 0: nunca deja la existencia negativa
             // (antes un decrement crudo podía dejarla en -1 si el stock estaba desfasado).
-            const descontar = (Model, id, cant) => Model.update(
-                { [columnaExistencia]: db.Sequelize.literal(`GREATEST(\`${columnaExistencia}\` - ${parseInt(cant) || 0}, 0)`) },
-                { where: { id }, transaction: t }
-            );
+            const descontar = async (Model, id, cant) => {
+                const producto = await Model.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+                if (!producto) return;
+                const queda = Math.max((producto[columnaExistencia] ?? 0) - (parseInt(cant) || 0), 0);
+                await producto.update({ [columnaExistencia]: queda }, { transaction: t });
+            };
 
             for (const c of consumos) {
                 const cantidad = parseFloat(c.cantidad);
