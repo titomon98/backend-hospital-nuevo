@@ -1,25 +1,26 @@
 'use strict';
-// Laboratorios externos: el honorario al laboratorio (medico de especialidad Laboratorio o
-// Banco de Sangre) se registra completo en honorarios; ademas se cobra su % (comision del
+// Laboratorios externos: el honorario al laboratorio (medico de especialidad Laboratorio,
+// Laboratorio de referencia o Banco de Sangre) se registra completo en honorarios; ademas se cobra su % (comision del
 // tipo de examen con el mismo nombre, p. ej. LABORATORIO LOS PINOS = 20) como un examen
 // real en la cuenta de laboratorio del paciente: "Porcentaje - Laboratorio Los Pinos".
 // El examen guarda en `nota` el honorario de origen ("honorario:<id>").
 const db = require('../models');
 
-const ESPECIALIDADES = ['Laboratorio', 'Banco de Sangre'];
+// Por texto, no por lista: ya existen 'Laboratorio', 'Banco de Sangre' y 'LABORATORIO DE REFERENCIA'.
+const ES_LABORATORIO = /laboratorio|banco de sangre/i;
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const notaDe = (idHonorario) => `honorario:${idHonorario}`;
 
-// "LABORATORIO LOS PINOS" / "Laboratorio Los Pinos" / "Lab. Hospital Privado" -> "LOS PINOS" / "HOSPITAL PRIVADO"
+// "LABORATORIO LOS PINOS" / "Laboratorio Los Pinos" / "Lab. Hospital Privado" -> "LOS PINOS" / "PRIVADO"
 const clave = (n) => String(n || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/\bLABORATORIO\b|\bLAB\b\.?/g, '').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/\bLABORATORIO\b|\bLAB\b\.?|\bHOSPITAL\b/g, '').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // { nombre, pct } si el medico es un laboratorio externo con % configurado; si no, null.
 async function porcentajeDe(idMedico, t) {
     const medico = await db.medicos.findByPk(idMedico, {
         attributes: ['nombre'], include: [{ model: db.especialidades, attributes: ['nombre'] }], transaction: t,
     });
-    if (!medico || !medico.especialidade || !ESPECIALIDADES.includes(medico.especialidade.nombre)) return null;
+    if (!medico || !medico.especialidade || !ES_LABORATORIO.test(medico.especialidade.nombre)) return null;
     const tipos = await db.tipo_examenes.findAll({ attributes: ['nombre', 'comision'], transaction: t });
     const tipo = tipos.find((x) => parseFloat(x.comision) > 0 && clave(x.nombre) === clave(medico.nombre));
     return tipo ? { nombre: medico.nombre, pct: parseFloat(tipo.comision) } : null;
