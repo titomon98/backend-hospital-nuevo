@@ -412,7 +412,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -551,7 +551,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -751,7 +751,7 @@ module.exports = {
                 }}
             )
             //Actualizar expediente
-            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -1106,7 +1106,7 @@ module.exports = {
                     { where: { 
                         id: form.id 
                     } }).then(()=>{
-                        numeroHospital(form.id, today.getFullYear()).then(()=>{
+                        numeroHospital(form.id).then(()=>{
                             let datos_cuenta = {
                                 numero: 1,
                                 fecha_ingreso: today,

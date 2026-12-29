@@ -24,9 +24,14 @@ const asignar = async (id, prefijo, patron) => {
     }
 };
 
-const numeroHospital = (id, anio) => asignar(id, `${anio}-`, '^[0-9]{4}-[0-9]+$');
+// El del hospital vuelve a 0001 cada anio. Anio de Guatemala: el servidor va en UTC y el 31/12
+// desde las 6 PM ya daria el siguiente.
+const numeroHospital = (id) => {
+    const anio = new Date().toLocaleString('en-US', { timeZone: 'America/Guatemala', year: 'numeric' });
+    return asignar(id, `${anio}-`, `^${anio}-[0-9]+$`);
+};
 // estado 5 = entra por Emergencia
-const numeroIngreso = (id, estado, anio) => estado === 5 ? asignar(id, 'EM-', '^EM-[0-9]+$') : numeroHospital(id, anio);
+const numeroIngreso = (id, estado) => estado === 5 ? asignar(id, 'EM-', '^EM-[0-9]+$') : numeroHospital(id);
 const numeroLaboratorio = (id) => asignar(id, 'LAB-', '^LAB-[0-9]+$');
 
 module.exports = { numeroHospital, numeroIngreso, numeroLaboratorio };
