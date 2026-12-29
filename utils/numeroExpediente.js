@@ -24,8 +24,8 @@ const asignar = async (id, prefijo, patron) => {
     }
 };
 
-// El del hospital vuelve a 0001 cada anio. Anio de Guatemala: el servidor va en UTC y el 31/12
-// desde las 6 PM ya daria el siguiente.
+// El del hospital vuelve a 0001 cada anio. Anio de Guatemala, sin depender de
+// la zona del servidor ni de las 6 horas que restan los controllers.
 const numeroHospital = (id) => {
     const anio = new Date().toLocaleString('en-US', { timeZone: 'America/Guatemala', year: 'numeric' });
     return asignar(id, `${anio}-`, `^${anio}-[0-9]+$`);

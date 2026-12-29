@@ -518,7 +518,8 @@ module.exports = {
                 const maxNum = await Cuenta.max('numero_emergencia', {
                     where: {
                         tipo_paciente: 'Emergencia',
-                        createdAt: { [Op.between]: [`${anio}-01-01 00:00:00`, `${anio}-12-31 23:59:59`] }
+                        // Desde la medianoche GT: createdAt es UTC y la noche del 31/12 caia en el anio siguiente.
+                        createdAt: { [Op.gte]: new Date(anio, 0, 1) }
                     }
                 });
                 await cuenta.update({ numero_emergencia: (parseInt(maxNum) || 0) + 1 });
