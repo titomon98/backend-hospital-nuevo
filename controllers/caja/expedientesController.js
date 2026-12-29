@@ -109,6 +109,39 @@ async function datosDelExpediente(idExp, idsCuentas, t) {
     return nombres.filter((_, i) => conteos[i] > 0);
 }
 
+// Al eliminar un expediente completo: borra lo que depende del EXPEDIENTE (no de su cuenta),
+// si no la FK rechaza el borrado. Devuelve el motivo si no se debe eliminar (dinero ya
+// cobrado o resultados de laboratorio), o null si se borro.
+async function borrarDatosDelExpediente(idExp, idsCuentas, t) {
+    const e = { where: { id_expediente: idExp }, transaction: t };
+    const labs = await Cuenta_Lab.findAll({ ...e, attributes: ['id', 'estado'] });
+    const idsLab = labs.map((l) => l.id);
+    const deLab = { [Op.or]: [{ id_lab_cuentas: idsLab }, { id_cuenta: idsLab }] }; // ambas son la cuenta de laboratorio
+    const examenes = await Examenes.findAll({ where: deLab, attributes: ['id', 'estado'], transaction: t });
+    const vigentes = examenes.filter((x) => Number(x.estado) !== 4).map((x) => x.id);
+    const [pagosLab, resultados, facturas, ventas] = await Promise.all([
+        db.lab_detalle_pago_cuentas.count({ where: { id_lab_cuenta: idsLab }, transaction: t }),
+        db.detalle_examen_realizado.count({ where: { id_examen_realizado: vigentes }, transaction: t }),
+        db.facturas.count({ where: { [Op.or]: [{ id_usuario: idExp }, { id_cuenta_hospital: idsCuentas }, { id_cuenta_laboratorio: idsLab }] }, transaction: t }),
+        db.venta_libre_cuentas.count(e),
+    ]);
+    const impide = [
+        (pagosLab || labs.some((l) => Number(l.estado) === 0)) && 'laboratorio ya pagado',
+        resultados && 'exámenes con resultados',
+        facturas && 'facturas',
+        ventas && 'ventas libres',
+    ].filter(Boolean);
+    if (impide.length) return `No se puede eliminar: el paciente tiene ${impide.join(', ')}.`;
+
+    const lab = { where: { id_lab_cuenta: idsLab }, transaction: t };
+    await db.detalle_examen_realizado.destroy({ where: { id_examen_realizado: examenes.map((x) => x.id) }, transaction: t });
+    await Examenes.destroy({ where: deLab, transaction: t });
+    await db.lab_detalle_cuentas.destroy(lab);
+    await Cuenta_Lab.destroy(e);
+    await Promise.all([db.evoluciones.destroy(e), db.notas.destroy(e), db.ordenes.destroy(e), db.recetas.destroy(e)]);
+    return null;
+}
+
 const ESTADOS_ACTIVOS_HISTORIAL = [1, 3, 4, 5, 91, 93, 94, 95];
 const ESTADO_LABORATORIO = 11; // externo de laboratorio: nunca estuvo en el hospital
 // Filtro de los 3 de manejo (?tipo=hospitalizados|ambulatorios). Ambulatorio = su cuenta
@@ -1883,6 +1916,15 @@ module.exports = {
                         area, motivo, total_cuenta: 0, tenia_consumos: 0, created_by: responsable,
                     }, { transaction: t });
                 }
+            }
+
+            // Con ingresos previos no se borra el expediente completo (se perderia su historial).
+            const impide = area === 'Emergencia' && idsCuentas.length > 1
+                ? 'El paciente no puede ser eliminado permanentemente ya que tiene ingresos previos en hospital'
+                : await borrarDatosDelExpediente(req.body.id, idsCuentas, t);
+            if (impide) {
+                await t.rollback();
+                return res.status(400).json({ msg: impide });
             }
 
             if (idsCuentas.length > 0) {
