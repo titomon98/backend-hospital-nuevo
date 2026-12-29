@@ -12,7 +12,7 @@ const Logs = db.log_traslados;
 const DetalleCuentas = db.detalle_cuentas;
 const Op = db.Sequelize.Op;
 const busquedaPaciente = require('../../utils/busquedaPaciente');
-const { numeroHospital } = require('../../utils/numeroExpediente');
+const { numeroHospital, numeroIngreso } = require('../../utils/numeroExpediente');
 const DetalleHabitaciones = db.detalle_habitaciones;
 
 const Honorario = db.detalle_honorarios
@@ -412,7 +412,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -551,7 +551,7 @@ module.exports = {
             })
 
             //Actualizar expediente
-            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {
@@ -751,7 +751,7 @@ module.exports = {
                 }}
             )
             //Actualizar expediente
-            numeroHospital(expediente_id, today.getFullYear()).catch(err => console.error(err))
+            numeroIngreso(expediente_id, status, today.getFullYear()).catch(err => console.error(err))
             res.send(expediente);
         })
         .catch(error => {

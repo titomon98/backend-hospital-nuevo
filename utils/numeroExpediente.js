@@ -1,8 +1,8 @@
 const db = require('../models');
 const { Op, fn, col, cast } = db.Sequelize;
 
-// Dos correlativos: hospital AAAA-0001 y externos de laboratorio LAB-0001. Antes el numero era el
-// id de la tabla, y cada externo de laboratorio se llevaba un numero del hospital.
+// Tres correlativos: hospital AAAA-0001, emergencias EM-0001 y externos de laboratorio LAB-0001.
+// Se asigna al ingresar y no cambia: el de emergencia conserva su EM aunque luego se hospitalice.
 // El mayor se lee con bloqueo hasta guardar el nuevo, asi no se repiten. Con ingresos simultaneos
 // MySQL aborta uno (deadlock): se reintenta. Llamar FUERA de una transaccion.
 const asignar = async (id, prefijo, patron) => {
@@ -25,6 +25,8 @@ const asignar = async (id, prefijo, patron) => {
 };
 
 const numeroHospital = (id, anio) => asignar(id, `${anio}-`, '^[0-9]{4}-[0-9]+$');
+// estado 5 = entra por Emergencia
+const numeroIngreso = (id, estado, anio) => estado === 5 ? asignar(id, 'EM-', '^EM-[0-9]+$') : numeroHospital(id, anio);
 const numeroLaboratorio = (id) => asignar(id, 'LAB-', '^LAB-[0-9]+$');
 
-module.exports = { numeroHospital, numeroLaboratorio };
+module.exports = { numeroHospital, numeroIngreso, numeroLaboratorio };
