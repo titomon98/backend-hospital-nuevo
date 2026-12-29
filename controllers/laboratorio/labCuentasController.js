@@ -10,6 +10,7 @@ const Seguro = db.seguros;
 const PagoSeguro = db.lab_pago_seguros;
 const Op = db.Sequelize.Op;
 const { rangoCorteGt } = require("../../utils/corteCaja");
+const nombresUsuarios = require("../../utils/nombresUsuarios");
 const examenes = db.examenes_realizados;
 
 // Si el paciente ya egreso y en la caja del hospital solo faltaba el laboratorio,
@@ -35,11 +36,7 @@ async function conExamenesYCobrador(rows) {
         }),
         detallePagoCuentas.findAll({ where: { id_lab_cuenta: ids }, attributes: ['id_lab_cuenta', 'created_by', 'createdAt'], order: [['id', 'ASC']] }),
     ]);
-    const usuarios = [...new Set(pagos.map((p) => p.created_by).concat(rows.map((c) => c.updated_by)).filter(Boolean))];
-    const nombres = usuarios.length
-        ? Object.fromEntries((await db.usuarios.findAll({ where: { user: usuarios }, attributes: ['user', 'nombre', 'apellidos'] }))
-            .map((u) => [u.user, `${u.nombre || ''} ${u.apellidos || ''}`.trim() || u.user]))
-        : {};
+    const nombres = await nombresUsuarios(pagos.map((p) => p.created_by).concat(rows.map((c) => c.updated_by)));
     return rows.map((c) => {
         const plain = c.toJSON ? c.toJSON() : c;
         const detalle = exs.filter((e) => e.id_lab_cuentas === c.id).map((e) => ({

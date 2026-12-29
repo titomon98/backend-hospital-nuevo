@@ -42,9 +42,12 @@ module.exports = {
         // (facturadas) en el dia, los mismos que suman el "Por total". Se quedan en ese dia
         // aunque el voucher se haga otro dia; Pagado = ya tiene voucher (de cualquier fecha).
         let deCobro = null;
+        let cobroDe = new Map(); // id_cuenta -> quien cobro sus honorarios
         if (porCobro === '1') {
             const { cortesDelDia } = require('../caja/cuentasController');
-            const ids = (await cortesDelDia(fechaInicio)).map((c) => c.id).filter(Boolean);
+            const cortes = await cortesDelDia(fechaInicio);
+            cobroDe = new Map(cortes.map((c) => [c.id, c.cobrado_por_honorarios]));
+            const ids = cortes.map((c) => c.id).filter(Boolean);
             deCobro = ids.length ? await HonorariosMedicos.findAll({
                 where: { id_cuenta: ids, estado: { [Op.ne]: 100 } },
                 attributes: ['id', 'id_cuenta', 'id_medico', 'estado', 'id_voucher', 'descripcion', 'lugar', 'total', 'createdAt', 'updatedAt'],
@@ -127,6 +130,7 @@ module.exports = {
                     : 'Desconocido',
                 expediente: expediente ? expediente.expediente : null,
                 lugar: detalle.lugar,
+                cobrado_por: cobroDe.get(detalle.id_cuenta) || 'Sin registro',
                 descripcion: detalle.descripcion,
                 total_honorario: parseFloat(detalle.total),
                 estado: pagadoEnPeriodo(detalle) ? 'Pagado' : 'Sin pagar',

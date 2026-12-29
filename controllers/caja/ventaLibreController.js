@@ -168,7 +168,7 @@ async function cobradasDelDia(fecha) {
         categoria: 'Venta libre',
         numero_factura: numeroFactura.get(v.id) || null,
         createdAt: v.fecha_cobro,
-        detalle_pago_cuentas: [{ ...Object.fromEntries(METODOS.map(m => [m, v[m] || 0])), recargoTarjeta: 0, seguro: 0, categoria: 'hospital', total: v.total }]
+        detalle_pago_cuentas: [{ ...Object.fromEntries(METODOS.map(m => [m, v[m] || 0])), recargoTarjeta: 0, seguro: 0, categoria: 'hospital', total: v.total, created_by: v.cobrado_by }]
     }));
 }
 

@@ -7,6 +7,7 @@ const { montoDescuento } = require("../../utils/descuento");
 const { itemsDeCuenta, labsDeAdmision } = require("./consumosController");
 const { cobradasDelDia } = require("./ventaLibreController");
 const { rangoCorteUtc } = require("../../utils/corteCaja");
+const nombresUsuarios = require("../../utils/nombresUsuarios");
 const Cuenta = db.cuentas;
 const Expediente = db.expedientes;
 const detallePagoCuentas = db.detalle_pago_cuentas;
@@ -234,7 +235,15 @@ async function cortesDelDia(fecha) {
         return plain;
     }));
 
-    return rows.concat(await cobradasDelDia(fecha));
+    // Quien cobro cada rubro (los pagos sin categoria cubren ambos).
+    const filas = rows.concat(await cobradasDelDia(fecha));
+    const nombres = await nombresUsuarios(filas.flatMap((f) => f.detalle_pago_cuentas.map((p) => p.created_by)));
+    return filas.map((f) => {
+        const cobro = (categoria) => [...new Set(f.detalle_pago_cuentas
+            .filter((p) => p.created_by && (!p.categoria || p.categoria === categoria))
+            .map((p) => nombres[p.created_by] || p.created_by))].join(', ') || 'Sin registro';
+        return { ...f, cobrado_por: cobro('hospital'), cobrado_por_honorarios: cobro('honorarios') };
+    });
 }
 
 module.exports = {
@@ -728,7 +737,8 @@ module.exports = {
                         transferencia: req.body.transferencia,
                         total: req.body.total,
                         tipo: req.body.tipo,
-                        id_cuenta: req.body.id
+                        id_cuenta: req.body.id,
+                        created_by: req.user?.user ?? null
                     })
                 .then(detalle_cuenta =>{
                     console.log(detalle_cuenta)
@@ -822,7 +832,8 @@ module.exports = {
                         transferencia: req.body.transferencia,
                         total: req.body.total,
                         tipo: req.body.tipo,
-                        id_cuenta: req.body.id
+                        id_cuenta: req.body.id,
+                        created_by: req.user?.user ?? null
                     })
                 .then(detalle_cuenta =>res.status(200).send('El registro ha sido desactivado'))
                 .catch(error=>{
@@ -1192,7 +1203,7 @@ module.exports = {
                 }
                 const detalle = await detallePagoCuentas.create({
                     ...usa, recargoTarjeta: recargo, total: +monto.toFixed(2),
-                    tipo: 'finiquito', categoria, id_cuenta: cuenta.id
+                    tipo: 'finiquito', categoria, id_cuenta: cuenta.id, created_by: usuario
                 }, { transaction: t });
                 recargo = 0;
                 if (usa.seguro > 0 && idSeguro) {
@@ -1382,7 +1393,8 @@ module.exports = {
                     total: r.monto,
                     tipo: despues.solvente ? 'finiquito' : 'abono',
                     categoria: r.categoria,
-                    id_cuenta: id
+                    id_cuenta: id,
+                    created_by: req.user?.user ?? null
                 }, { transaction: t });
                 // Registro de seguro (igual que en el finiquito clasico).
                 if (r.usa.seguro > 0 && id_seguro) {
