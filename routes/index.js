@@ -24,13 +24,13 @@ module.exports = (app) => {
     router.post('/login', authController.login);
     router.post('/refresh', authController.refresh);
     router.post('/logout', authController.logout);
-    router.post('/validatePassword', authController.validatePassword);
 
     //A partir de aqui todo exige token. Una sola linea en vez de repetir
     //el middleware en cada ruta: lo que no este arriba, queda protegido.
     router.use(auth);
 
     router.post('/autenticar', authController.autenticar);
+    router.post('/validatePassword', authController.validatePassword);
     router.post('/cambiarPassword', authController.cambiarPassword);
 
     //Modulos por carpeta (todas estas rutas quedan protegidas por el auth de arriba).

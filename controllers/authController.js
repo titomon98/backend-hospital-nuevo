@@ -95,18 +95,20 @@ module.exports = {
         res.status(200).send("Bienvenido ");
     },
 
+    // Confirma la contraseña de quien tiene la sesion: el id sale del token, no del body (el
+    // navegador mandaba siempre el usuario 1 y rechazaba la contraseña de los demas).
     async validatePassword (req, res) {
         
         try {
-            const { id_usuario, password } = req.body;
+            const { password } = req.body;
 
             // Validación de backend
-            if (!(id_usuario && password)) {
-                return res.status(400).send("No llenó todos los campos");
+            if (!password) {
+                return res.status(400).json({ message: "Ingrese su contraseña" });
             }
 
             const usuario = await Usuario.findOne({where: {
-                id: id_usuario
+                id: req.user.user_id
               }});
             
             //El bcrypt en npm tiene 10 rondas

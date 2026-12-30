@@ -55,7 +55,7 @@ module.exports = {
             const ingreso = await db.sequelize.transaction(async (t) => {
                 const nuevo = await Ingreso.create({
                     factura: form.factura, fecha: form.fecha, descripcion: form.descripcion,
-                    id_usuario: form.id_usuario, total: form.total, estado: 2,
+                    id_usuario: req.user.user_id, total: form.total, estado: 2,
                     created_by: usuario, updated_by: usuario,
                 }, { transaction: t });
                 await DetalleIngreso.bulkCreate(detalles.map((d) => ({
