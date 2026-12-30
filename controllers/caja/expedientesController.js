@@ -2,7 +2,7 @@
 const Sequelize     = require('sequelize');
 const db = require("../../models");
 const tiempo = require("../../utils/tiempo");
-const { costoDetalleHabitacion, opcionesCosto } = require("./consumosController");
+const { costoDetalleHabitacion, costoPorCategoria, TARIFAS_HAB, opcionesCosto } = require("./consumosController");
 const { montoDescuento } = require("../../utils/descuento");
 const Expediente = db.expedientes;
 const Cuenta = db.cuentas;
@@ -313,14 +313,6 @@ function resolverCategoria(form) {
 // Estados de expediente con el paciente dentro del hospital (incluye cuenta parcial 9x).
 const ESTADOS_INTERNADO = [1, 3, 4, 5, 91, 93, 94, 95];
 
-// Costo base de la habitacion segun la categoria del paciente (cuentas.tipo_paciente).
-const costoPorCategoria = (habitacion, categoria) => ({
-    'Ambulatorio': habitacion.costo_ambulatorio,
-    'Estudio de sueño': habitacion.costo_estudio_de_sueno,
-    'Quimioterapia': habitacion.costo_quimioterapia,
-    'Hospitalización': habitacion.costo_diario,
-})[categoria];
-
 // Fecha/hora de ingreso del formulario ("2026-12-22" o ISO; "17:45", "17:45:00" o "5:45 PM")
 // -> { fecha: 'YYYY-MM-DD', hora: 'HH:mm:ss', ingreso: Date UTC real de esa hora GT-6 }.
 // null si no se pueden leer. Antes new Date(fecha + ' ' + hora) daba 'Invalid date'.
@@ -391,6 +383,7 @@ module.exports = {
             nombre_padre: form.nombre_padre,
             nombre_madre: form.nombre_madre,
             lugar_nacimiento: form.lugar_nacimiento,
+            otras_hospitalizaciones: form.otras_hospitalizaciones,
             estado_civil_encargado: form.estado_civil_encargado,
             profesion_encargado: form.profesion_encargado,
             direccion_encargado: form.direccion_encargado,
@@ -503,6 +496,7 @@ module.exports = {
             nombre_padre: form.nombre_padre,
             nombre_madre: form.nombre_madre,
             lugar_nacimiento: form.lugar_nacimiento,
+            otras_hospitalizaciones: form.otras_hospitalizaciones,
             estado_civil_encargado: form.estado_civil_encargado,
             profesion_encargado: form.profesion_encargado,
             direccion_encargado: form.direccion_encargado,
@@ -642,7 +636,9 @@ module.exports = {
         if (abierta) {
             if (Number(abierta.id_habitacion) === Number(habitacion.id)) {
                 // Mismo cuarto (p.ej. ingresado desde enfermeria): solo se corrige la tarifa/categoria.
-                if (!costo || Number(abierta.costo_base) === Number(costo)) {
+                // Con la misma tarifa, un cambio de categoria tambien cuenta (quimioterapia puede costar igual que ambulatorio).
+                const cuenta = await Cuenta.findByPk(form.cuenta, { attributes: ['tipo_paciente'] })
+                if (!costo || (Number(abierta.costo_base) === Number(costo) && (!cuenta || cuenta.tipo_paciente === resolverCategoria(form)))) {
                     return res.status(409).json({ msg: `El paciente ya está en la habitación ${habitacion.numero}.` })
                 }
                 await abierta.update({ costo_base: costo, updated_by: createHabitacion.created_by })
@@ -1085,6 +1081,7 @@ module.exports = {
                         nombre_padre: form.nombre_padre,
                         nombre_madre: form.nombre_madre,
                         lugar_nacimiento: form.lugar_nacimiento,
+                        otras_hospitalizaciones: form.otras_hospitalizaciones,
                         estado_civil_encargado: form.estado_civil_encargado,
                         profesion_encargado: form.profesion_encargado,
                         direccion_encargado: form.direccion_encargado,
@@ -1129,6 +1126,7 @@ module.exports = {
                         nombre_padre: form.nombre_padre,
                         nombre_madre: form.nombre_madre,
                         lugar_nacimiento: form.lugar_nacimiento,
+                        otras_hospitalizaciones: form.otras_hospitalizaciones,
                         estado_civil_encargado: form.estado_civil_encargado,
                         profesion_encargado: form.profesion_encargado,
                         direccion_encargado: form.direccion_encargado,
@@ -1191,6 +1189,7 @@ module.exports = {
                 nombre_padre: form.nombre_padre,
                 nombre_madre: form.nombre_madre,
                 lugar_nacimiento: form.lugar_nacimiento,
+                otras_hospitalizaciones: form.otras_hospitalizaciones,
                 estado_civil_encargado: form.estado_civil_encargado,
                 profesion_encargado: form.profesion_encargado,
                 direccion_encargado: form.direccion_encargado,
@@ -1235,6 +1234,7 @@ module.exports = {
                 nombre_padre: form.nombre_padre,
                 nombre_madre: form.nombre_madre,
                 lugar_nacimiento: form.lugar_nacimiento,
+                otras_hospitalizaciones: form.otras_hospitalizaciones,
                 // Médico tratante: solo se pisa si viene en el form (no borrar si no se editó).
                 ...(form.id_medico ? { id_medico: form.id_medico } : {}),
                 updated_by: req.user?.user ?? form.user,
@@ -2026,7 +2026,7 @@ module.exports = {
             if (idsHabitacion.length > 0) {
                 const habitacionesData = await Habitaciones.findAll({
                     where: { id: idsHabitacion },
-                    attributes: ['id', 'costo_ambulatorio', 'costo_diario'],
+                    attributes: ['id', ...TARIFAS_HAB],
                 });
                 habitacionesData.forEach(h => { habitacionesMap[h.id] = h; });
             }
@@ -2065,7 +2065,7 @@ module.exports = {
                 arr.reduce((acc, item) => acc + parseFloat(item[campo] || 0), 0);
 
             // Mismo cálculo que la cuenta; predomina el egreso.
-            const opc = { ...(await opcionesCosto(null)), finCuenta: fechaEgreso };
+            const opc = { ...(await opcionesCosto(cuentas[0])), finCuenta: fechaEgreso };
             const costoHabitacion = detallesHabitacion.reduce((acc, detalle) =>
                 acc + costoDetalleHabitacion(detalle, habitacionesMap[detalle.id_habitacion] || null, opc).costo, 0);
 

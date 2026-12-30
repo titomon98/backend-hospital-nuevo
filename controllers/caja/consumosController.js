@@ -68,10 +68,31 @@ function calcularDiasHabitacion(ingreso, fechaSalida) {
     return Math.max(dias, 1);
 }
 
+// Costo de la habitacion segun la categoria del paciente (cuentas.tipo_paciente).
+// undefined si la categoria no tiene tarifa propia (Emergencia, cuentas viejas sin categoria).
+const costoPorCategoria = (habitacion, categoria) => ({
+    'Ambulatorio': habitacion.costo_ambulatorio,
+    'Estudio de sueño': habitacion.costo_estudio_de_sueno,
+    'Quimioterapia': habitacion.costo_quimioterapia,
+    'Hospitalización': habitacion.costo_diario,
+})[categoria];
+const TARIFAS_HAB = ['costo_diario', 'costo_ambulatorio', 'costo_estudio_de_sueno', 'costo_quimioterapia'];
+
+// ¿El detalle se cobra como ambulatorio (por horas)? Manda la categoria de la cuenta:
+// comparar solo el precio fallaba al cambiar la tarifa de la habitacion, o si quimioterapia
+// cuesta lo mismo que ambulatorio. El precio decide en cuentas sin categoria y en estancias
+// anteriores de la misma cuenta cobradas con otra tarifa.
+function esDetalleAmbulatorio(costoBase, hab, categoria) {
+    const cuesta = (v) => Math.abs(parseFloat(v) - costoBase) < 0.01;
+    const precioAmbulatorio = !!hab && cuesta(hab.costo_ambulatorio);
+    if (categoria === 'Ambulatorio') return precioAmbulatorio || !(hab && cuesta(hab.costo_diario));
+    return precioAmbulatorio && !cuesta(costoPorCategoria(hab, categoria));
+}
+
 // Costo de un detalle de habitación.
 // - Emergencia: costo_base cubre 2 horas; luego tarifa de emergencia por hora o
 //   fracción (igual que egresoEmergencia).
-// - Ambulatorio (costo_base == costo_ambulatorio de la habitación): costo_base cubre
+// - Ambulatorio (ver esDetalleAmbulatorio): costo_base cubre
 //   6 horas, luego Q50 por hora o fracción.
 // - Resto: por días (corte 2 PM).
 // El tiempo corre hasta la salida del detalle (traslado), pero nunca después del
@@ -88,8 +109,7 @@ function costoDetalleHabitacion(detalle, hab, opciones = {}) {
         const horasExtra = Math.ceil(Math.max(0, diffHoras - 2));
         return { costo: costoBase + horasExtra * tarifa, cantidad: 1, nota: `emergencia, ${horasExtra} hora(s) extra a Q${tarifa}` };
     }
-    const esAmbulatorio = hab && Math.abs(parseFloat(hab.costo_ambulatorio) - costoBase) < 0.01;
-    if (esAmbulatorio) {
+    if (esDetalleAmbulatorio(costoBase, hab, opciones.tipoPaciente)) {
         const horasExtra = Math.ceil(Math.max(0, diffHoras - 6));
         return { costo: costoBase + (horasExtra * 50), cantidad: 1, nota: `ambulatorio, ${horasExtra} hora(s) extra a Q50` };
     }
@@ -97,11 +117,12 @@ function costoDetalleHabitacion(detalle, hab, opciones = {}) {
     return { costo: costoBase * dias, cantidad: dias, nota: `${dias} día(s)` };
 }
 
-// Opciones de cálculo para una cuenta: fin del tiempo (egreso) y tarifa de emergencia.
+// Opciones de cálculo para una cuenta: fin del tiempo (egreso), categoría y tarifa de emergencia.
 async function opcionesCosto(cuenta) {
     const emergRoom = await Habitaciones.findOne({ where: { tipo: 'Emergencia' }, attributes: ['costo_ambulatorio'] });
     return {
         finCuenta: cuenta && cuenta.fecha_egreso ? tiempo.desdeFormulario(cuenta.fecha_egreso, cuenta.hora_egreso) : null,
+        tipoPaciente: cuenta ? cuenta.tipo_paciente : null,
         tarifaEmergencia: emergRoom ? parseFloat(emergRoom.costo_ambulatorio) : 25,
     };
 }
@@ -132,7 +153,7 @@ const ESTADO_CUENTA = { 1: 'ABIERTA', 10: 'CUENTA PARCIAL PENDIENTE DE PAGO', 0:
 // Cada item trae los datos de su seccion del Excel (clase, habitacion, sala...).
 const SERVICIOS_PERSONAL_SALA = [9, 10, 11, 12, 13, 14]; // igual que esServicioPersonal del frontend
 async function itemsDeCuenta(id_cuenta) {
-    const opc = await opcionesCosto(await Cuenta.findByPk(id_cuenta, { attributes: ['fecha_egreso', 'hora_egreso'] }));
+    const opc = await opcionesCosto(await Cuenta.findByPk(id_cuenta, { attributes: ['fecha_egreso', 'hora_egreso', 'tipo_paciente'] }));
     const conClase = (model, attrs) => [{ model, attributes: attrs, include: [{ model: db.presentaciones, attributes: ['nombre'] }] }];
     const [servicios, comunes, medicamentos, quirurgicos, sala, honorarios, detalles] = await Promise.all([
         Consumo.findAll({ where: { id_cuenta }, include: [{ model: Servicio, attributes: ['id', 'descripcion', 'precio'] }] }),
@@ -145,7 +166,7 @@ async function itemsDeCuenta(id_cuenta) {
     ]);
 
     const idsHab = [...new Set(detalles.map(d => d.id_habitacion).filter(Boolean))];
-    const habs = idsHab.length ? await Habitaciones.findAll({ where: { id: idsHab }, attributes: ['id', 'numero', 'costo_ambulatorio'] }) : [];
+    const habs = idsHab.length ? await Habitaciones.findAll({ where: { id: idsHab }, attributes: ['id', 'numero', ...TARIFAS_HAB] }) : [];
     const habMap = Object.fromEntries(habs.map(h => [h.id, h]));
 
     const num = (v) => parseFloat(v) || 0;
@@ -239,6 +260,8 @@ module.exports = {
     itemsDeCuenta,
     labsDeAdmision,
     costoDetalleHabitacion,
+    costoPorCategoria,
+    TARIFAS_HAB,
     opcionesCosto,
 
     async create(req, res) {
@@ -1056,7 +1079,7 @@ module.exports = {
             let fecha_ingreso = await Expediente.findOne({
                 where: { id: id },
                 order: [['createdAt', 'DESC']],
-                attributes: ['fecha_ingreso_reciente', 'hora_ingreso_reciente'],
+                attributes: ['fecha_ingreso_reciente', 'hora_ingreso_reciente', 'otras_hospitalizaciones'],
             });
 
             const idMedico = await Expediente.findOne({
@@ -1188,13 +1211,13 @@ module.exports = {
             let formato = fecha_ingreso.fecha_ingreso_reciente + 'T' + fecha_ingreso.hora_ingreso_reciente;
             const fechaFormateada = formato;
 
-            // Habitaciones para detectar ambulatorio (costo_base == costo_ambulatorio).
+            // Tarifas de las habitaciones para detectar ambulatorio (esDetalleAmbulatorio).
             const idsHabitacionSumario = [...new Set(detallesHabitacion.map(d => d.id_habitacion).filter(Boolean))];
             const habitacionesMapSumario = {};
             if (idsHabitacionSumario.length > 0) {
                 const habsSumario = await Habitaciones.findAll({
                     where: { id: idsHabitacionSumario },
-                    attributes: ['id', 'costo_ambulatorio'],
+                    attributes: ['id', ...TARIFAS_HAB],
                 });
                 habsSumario.forEach(h => { habitacionesMapSumario[h.id] = h; });
             }
@@ -1234,7 +1257,9 @@ module.exports = {
                 ...descuentoDe(cuentaSeleccionada),
                 costoTotal,
                 costoIntensivo,
-                diasEstancia
+                diasEstancia,
+                tipoPaciente: cuentaSeleccionada.tipo_paciente || 'Hospitalización',
+                otrasHospitalizaciones: fecha_ingreso.otras_hospitalizaciones
             };
 
             return res.status(200).json(reporte);
@@ -1598,7 +1623,7 @@ module.exports = {
             if (idsHabitacion.length > 0) {
                 const habs = await Habitaciones.findAll({
                     where: { id: idsHabitacion },
-                    attributes: ['id', 'costo_ambulatorio'],
+                    attributes: ['id', ...TARIFAS_HAB],
                 });
                 habs.forEach(h => { habitacionesMap[h.id] = h; });
             }

@@ -6,6 +6,7 @@ const DetalleHabitaciones = db.detalle_habitaciones;
 const Op = db.Sequelize.Op;
 const Cuenta = db.cuentas;
 const tiempo = require("../../utils/tiempo");
+const { costoPorCategoria } = require("../caja/consumosController");
 
 module.exports = {
     create(req, res) {
@@ -97,28 +98,42 @@ module.exports = {
         .catch(error => res.status(400).send(error))
     },
 
-    update (req, res) {
-        let form = req.body.form
-        Habitaciones.update(
-            { 
-                numero: form.numero,
-                tipo: form.tipo,
-                costo_ambulatorio: form.costo_ambulatorio,
-                costo_diario: form.costo_diario,
-                costo_estudio_de_sueno: form.costo_estudio_de_sueno,
-                costo_quimioterapia: form.costo_quimioterapia,
-                updated_by: req.user?.user ?? req.body.user,
-            },
-            { 
-                where: { 
-                id: form.id 
-            }}
-        )
-        .then(marca => res.status(200).send('El registro ha sido actualizado'))
-        .catch(error => {
+    // El cambio de tarifa tambien pasa a los pacientes que siguen en la habitacion (detalle
+    // abierto y cuenta sin egreso), segun la categoria de cada uno. Las estancias ya cerradas no cambian.
+    async update (req, res) {
+        const form = req.body.form
+        const updated_by = req.user?.user ?? req.body.user
+        try {
+            const cuentas = await db.sequelize.transaction(async (transaction) => {
+                await Habitaciones.update({
+                    numero: form.numero,
+                    tipo: form.tipo,
+                    costo_ambulatorio: form.costo_ambulatorio,
+                    costo_diario: form.costo_diario,
+                    costo_estudio_de_sueno: form.costo_estudio_de_sueno,
+                    costo_quimioterapia: form.costo_quimioterapia,
+                    updated_by,
+                }, { where: { id: form.id }, transaction })
+                const habitacion = await Habitaciones.findByPk(form.id, { transaction })
+                const abiertos = await DetalleHabitaciones.findAll({
+                    where: { id_habitacion: form.id, estado: 1, salida: null },
+                    include: [{ model: Cuenta, required: true, where: { fecha_egreso: null, estado: { [Op.ne]: 0 } }, attributes: ['id', 'tipo_paciente'] }],
+                    transaction
+                })
+                let cambiadas = 0
+                for (const d of abiertos) {
+                    const costo = parseFloat(costoPorCategoria(habitacion, d.cuenta.tipo_paciente) ?? habitacion.costo_diario)
+                    if (isNaN(costo) || costo === parseFloat(d.costo_base)) continue
+                    await d.update({ costo_base: costo, updated_by }, { transaction })
+                    cambiadas++
+                }
+                return cambiadas
+            })
+            return res.status(200).json({ msg: 'El registro ha sido actualizado', cuentas_actualizadas: cuentas })
+        } catch (error) {
             console.log(error)
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
+            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' })
+        }
     },
 
     activate (req, res) {
@@ -172,7 +187,7 @@ module.exports = {
             tipo_habitacion: habitacion.tipo,
             id_habitacion: habitacion.id,
             estado: 1,
-            costo_base: habitacion.costo_diario,
+            costo_base: costoPorCategoria(habitacion, cuenta.tipo_paciente) ?? habitacion.costo_diario,
             // UTC real, igual que el resto de rutas de ingreso (ver utils/tiempo).
             ingreso: new Date(),
             salida: null,

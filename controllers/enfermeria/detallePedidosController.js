@@ -207,7 +207,9 @@ module.exports = {
 
             // VALIDACION: nunca dejar existencias en negativo.
             if (!noInventariado && existenciaActual < cantidad) {
-                const err = new Error('Existencia insuficiente para surtir la línea');
+                const err = new Error(`No alcanza la existencia general de "${producto.nombre}": se piden ${cantidad} y hay ${existenciaActual} ` +
+                    `(enfermería tiene ${parseInt(producto.existencia_actual_farmacia) || 0} y quirófano ${parseInt(producto.existencia_actual_quirofano) || 0}). ` +
+                    'Los pedidos se surten de la existencia general.');
                 err.status = 400;
                 throw err;
             }

@@ -135,6 +135,9 @@ module.exports = (sequelize, DataTypes) => {
     lugar_nacimiento: {
       type: DataTypes.STRING
     },
+    otras_hospitalizaciones: { // 'Sí' | 'No' (sale en el sumario)
+      type: DataTypes.STRING(2)
+    },
     estado_civil_encargado: {
       type: DataTypes.STRING
     },

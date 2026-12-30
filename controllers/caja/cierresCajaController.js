@@ -6,6 +6,7 @@ const { cortesLabDelDia } = require('../laboratorio/labDetalleCuentasController'
 const { HORA_CIERRE, diaCorteDeGt, diaCorteDeUtc } = require('../../utils/corteCaja');
 const { Op } = db.Sequelize;
 const Cierre = db.cierres_caja;
+const Nota = db.notas_corte;
 
 const METODOS = ['efectivo', 'tarjeta', 'recargoTarjeta', 'deposito', 'cheque', 'seguro', 'transferencia'];
 
@@ -22,6 +23,7 @@ const AREAS = {
 // Cierres que dependen de los cobros de cuentas de hospital (se rehacen si estos cambian).
 const AREAS_HOSPITAL = ['hospital', 'honorarios'];
 
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const q2 = (n) => Math.round(n * 100) / 100;
 const GERENCIA = [1];
 // Metodos que se pueden corregir entre si (seguro y recargo de tarjeta quedan igual).
@@ -235,7 +237,50 @@ module.exports = {
         try {
             const { area, fecha } = req.query;
             if (!AREAS[area]) return res.status(400).json({ msg: 'Área inválida' });
-            res.send(await Cierre.findAll({ where: { area, ...(fecha ? { fecha } : {}) }, order: [['fecha', 'DESC']], limit: 60 }));
+            const cierres = await Cierre.findAll({ where: { area, ...(fecha ? { fecha } : {}) }, order: [['fecha', 'DESC']], limit: 60, raw: true });
+            const notas = await Nota.findAll({ where: { area, fecha: cierres.map((c) => c.fecha) }, attributes: ['fecha'], raw: true });
+            const conNota = new Set(notas.map((n) => n.fecha));
+            res.send(cierres.map((c) => ({ ...c, tiene_nota: conNota.has(c.fecha) })));
+        } catch (error) {
+            return error400(res, error);
+        }
+    },
+
+    // Notas del corte: una por area y dia. Tabla aparte del cierre porque este se elimina
+    // al corregir un cobro, y porque se pueden escribir antes de cerrar la caja.
+    // GET ?area&fecha -> { nota, updated_by, updatedAt } o null.
+    async nota(req, res) {
+        try {
+            const { area, fecha } = req.query;
+            if (!AREAS[area] || !FECHA.test(fecha || '')) return res.status(400).json({ msg: 'Datos del corte inválidos' });
+            res.json(await Nota.findOne({ where: { area, fecha } }));
+        } catch (error) {
+            return error400(res, error);
+        }
+    },
+
+    // PUT { area, fecha, nota }. Quien hace el corte; ya validado, solo quien valida. Vacia = se quita.
+    async guardarNota(req, res) {
+        try {
+            const { area, fecha } = req.body;
+            const nota = String(req.body.nota || '').trim();
+            const cfg = AREAS[area];
+            if (!cfg || !FECHA.test(fecha || '')) return res.status(400).json({ msg: 'Datos del corte inválidos' });
+            if (nota.length > 10000) return res.status(400).json({ msg: 'Las notas no pueden pasar de 10,000 caracteres' });
+            const rol = Number(req.user.id_tipo_usuario);
+            if (!cfg.hacen.includes(rol)) return res.status(403).json({ msg: 'No tiene permiso para escribir notas en este corte' });
+            const cierre = await Cierre.findOne({ where: { area, fecha } });
+            if (cierre && cierre.validado_por && !cfg.validan.includes(rol)) {
+                return res.status(403).json({ msg: 'El corte ya fue validado: solo Gerencia o Administración puede cambiar las notas' });
+            }
+            const user = req.user.user;
+            if (!nota) {
+                await Nota.destroy({ where: { area, fecha } });
+                return res.json(null);
+            }
+            const [fila, nueva] = await Nota.findOrCreate({ where: { area, fecha }, defaults: { nota, created_by: user, updated_by: user } });
+            if (!nueva) await fila.update({ nota, updated_by: user });
+            res.json(fila);
         } catch (error) {
             return error400(res, error);
         }
