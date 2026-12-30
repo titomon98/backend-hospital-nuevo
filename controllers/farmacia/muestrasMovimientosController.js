@@ -2,12 +2,11 @@
 const Sequelize     = require('sequelize');
 const db = require("../../models");
 const Movimiento = db.muestras_movimientos;
-const Muestra = db.muestras_medicas;
 const Op = db.Sequelize.Op;
 const { crearMovimiento } = require('../../utils/movimientoInventario');
 
 module.exports = {
-    create: crearMovimiento({ Producto: Muestra, Movimiento, campo: 'muestra', nombre: 'muestras médicas' }),
+    create: crearMovimiento('muestra'),
 
     list(req, res) {
         const getPagingData = (data, page, limit) => {

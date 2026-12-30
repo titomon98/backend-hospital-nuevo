@@ -2,12 +2,11 @@
 const Sequelize     = require('sequelize');
 const db = require("../../models");
 const Movimiento = db.comun_movimientos;
-const Comun = db.comunes;
 const Op = db.Sequelize.Op;
 const { crearMovimiento } = require('../../utils/movimientoInventario');
 
 module.exports = {
-    create: crearMovimiento({ Producto: Comun, Movimiento, campo: 'comun', nombre: 'material común' }),
+    create: crearMovimiento('comun'),
 
     list(req, res) {
         const getPagingData = (data, page, limit) => {
