@@ -306,6 +306,8 @@ async function clasificarHistorial(req, res, soloEmergencia) {
 // asignación de habitación (tipo_paciente / estudioDeSueno). Se usa para el corte.
 function resolverCategoria(form) {
     if (form.tipo_paciente === '1' || form.tipo_paciente === 1) return 'Ambulatorio';
+    // Las casillas solo existen en hospitalizacion: al pasar a quirofano/intensivo se ocultan pero seguian marcadas.
+    if (form.selectedOption && form.selectedOption !== 'hospi') return 'Hospitalización';
     if (form.estudioDeSueno === '1' || form.estudioDeSueno === 1) return 'Estudio de sueño';
     if (form.estudioDeSueno === '2' || form.estudioDeSueno === 2) return 'Quimioterapia';
     return 'Hospitalización';
@@ -603,18 +605,9 @@ module.exports = {
               id: form.habitacion
             }
           });
-        // Igual que reingreso: tarifa diaria salvo ambulatorio / estudio de sueno / quimio
-        // (antes una casilla desmarcada, estudioDeSueno=false, dejaba el costo en 0).
-        let costo = habitacion.costo_diario
+        const costo = costoPorCategoria(habitacion, resolverCategoria(form))
         const fechaString = form.fecha + " " + form.hora
         const fecha = new Date(fechaString);
-        if (form.tipo_paciente === '1' || form.tipo_paciente === 1) {
-            costo = habitacion.costo_ambulatorio
-        } else if (form.estudioDeSueno === '1' || form.estudioDeSueno === 1) {
-            costo = habitacion.costo_estudio_de_sueno
-        } else if (form.estudioDeSueno === '2' || form.estudioDeSueno === 2) {
-            costo = habitacion.costo_quimioterapia
-        }
         const createHabitacion = {
             id_cuenta: form.cuenta,
             tipo_habitacion: habitacion.tipo,
@@ -741,6 +734,8 @@ module.exports = {
                 // mostraba como ingreso el dia en que se creo la cuenta.
                 fecha_ingreso: form.fecha,
                 hora_ingreso: form.hora,
+                // Antes se ignoraba el tipo elegido y todo se cobraba con tarifa diaria.
+                tipo_paciente: status === 5 ? null : resolverCategoria(form),
                 motivo: 'PENDIENTE',
                 descripcion: null,
                 otros: null,
@@ -762,7 +757,7 @@ module.exports = {
                         tipo_habitacion: habitacion.tipo,
                         id_habitacion: habitacion.id,
                         estado: 1,
-                        costo_base: habitacion.costo_diario,
+                        costo_base: costoPorCategoria(habitacion, cuenta.tipo_paciente) ?? habitacion.costo_diario,
                         // ingreso en UTC real: fecha/hora del formulario son hora GT (+6h).
                         ingreso: new Date(tiempo.desdeFormulario(form.fecha, form.hora).getTime() + 6 * 3600e3),
                         salida: null,
@@ -2268,14 +2263,7 @@ module.exports = {
 
             // 3) Detalle de habitacion (cuarto) sobre la cuenta nueva.
             //    Costo segun tipo de paciente / estudio (igual que asignarHabitacion).
-            let costo = habitacion.costo_diario;
-            if (form.tipo_paciente === '1' || form.tipo_paciente === 1) {
-                costo = habitacion.costo_ambulatorio;
-            } else if (form.estudioDeSueno === '1' || form.estudioDeSueno === 1) {
-                costo = habitacion.costo_estudio_de_sueno;
-            } else if (form.estudioDeSueno === '2' || form.estudioDeSueno === 2) {
-                costo = habitacion.costo_quimioterapia;
-            }
+            const costo = costoPorCategoria(habitacion, resolverCategoria(form));
             await DetalleHabitaciones.create({
                 id_cuenta: nuevaCuenta.id,
                 tipo_habitacion: habitacion.tipo,
