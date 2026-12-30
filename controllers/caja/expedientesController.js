@@ -1886,9 +1886,10 @@ module.exports = {
     // a que hora). Se usa desde Emergencias.vue (solo cuando hay una sola cuenta).
     async delete (req, res) {
         const responsable = req.user?.user ?? req.body.user ?? null;
-        const conResultados = req.body.borrar_resultados === true && [1, 3].includes(Number(req.user?.id_tipo_usuario));
+        const puedeConLab = [1, 3].includes(Number(req.user?.id_tipo_usuario));
+        const conResultados = req.body.borrar_resultados === true && puedeConLab;
         const motivo = conResultados
-            ? `${req.body.motivo || 'Sin motivo'} (se borraron exámenes con resultados)`.slice(-255)
+            ? `${req.body.motivo || 'Sin motivo'} (se borró también su laboratorio)`.slice(-255)
             : req.body.motivo ?? null;
         const t = await db.sequelize.transaction();
         try {
@@ -1905,13 +1906,17 @@ module.exports = {
             const idsCuentas = cuentas.map(c => c.id);
             const area = req.body.area || 'Emergencia';
 
-            // Desde Caja (duplicados creados por error): solo expedientes sin movimientos.
+            // Desde Caja (duplicados creados por error, practicas): solo expedientes sin movimientos,
+            // o que solo tengan laboratorio sin cobrar si Gerencia/Administracion lo confirma.
             if (area === 'Caja') {
                 if (!expediente) { await t.rollback(); return res.status(404).json({ msg: 'El expediente no existe' }); }
-                const datos = await datosDelExpediente(req.body.id, idsCuentas, t);
+                const datos = (await datosDelExpediente(req.body.id, idsCuentas, t)).filter((d) => !(conResultados && d === 'laboratorio'));
                 if (datos.length) {
                     await t.rollback();
-                    return res.status(400).json({ msg: `No se puede eliminar: el expediente tiene ${datos.join(', ')}. Solo se eliminan expedientes sin movimientos.` });
+                    return res.status(400).json({
+                        msg: `No se puede eliminar: el expediente tiene ${datos.join(', ')}. Solo se eliminan expedientes sin movimientos.`,
+                        solo_resultados: puedeConLab && datos.join() === 'laboratorio',
+                    });
                 }
                 if (!idsCuentas.length) {
                     await LogEliminacion.create({
@@ -1929,7 +1934,7 @@ module.exports = {
             if (impide) {
                 await t.rollback();
                 // Si lo unico que impide son los resultados, la pantalla pregunta si tambien se borran.
-                return res.status(400).json({ msg: impide, solo_resultados: impide.endsWith('tiene exámenes con resultados.') });
+                return res.status(400).json({ msg: impide, solo_resultados: puedeConLab && impide.endsWith('tiene exámenes con resultados.') });
             }
 
             if (idsCuentas.length > 0) {
