@@ -761,8 +761,13 @@ module.exports = {
 
   // Quita un examen mal ingresado de una cuenta de laboratorio aun sin cobrar y
   // descuenta su precio del total y del pendiente. Sin examenes, la cuenta se borra.
+  // Gerencia/Administracion de laboratorio: quita un examen sin cobrar (con sus resultados,
+  // si ya los tenia) y lo deja en la bitacora de eliminaciones.
   async eliminarExamen(req, res) {
     const { id, id_cuenta } = req.body;
+    if (![2, 4].includes(Number(req.user?.id_tipo_usuario))) {
+      return res.status(403).json({ msg: 'Solo Gerencia o Administración de laboratorio puede quitar exámenes.' });
+    }
 
     if (!id || !id_cuenta) {
       return res.status(400).json({ msg: 'Los parámetros id e id_cuenta son requeridos.' });
@@ -781,11 +786,25 @@ module.exports = {
         return res.status(400).json({ msg: 'No se puede eliminar el estudio porque ya tiene un pago registrado.' });
       }
 
+      const usuario = req.user.user;
+      const [conResultados, tipo, expediente] = await Promise.all([
+        db.detalle_examen_realizado.destroy({ where: { id_examen_realizado: id }, transaction: t }),
+        ExamenAlmacenado.findByPk(examen.id_examenes_almacenados, { attributes: ['nombre'], transaction: t }),
+        Expediente.findByPk(cuenta.id_expediente, { attributes: ['expediente', 'nombres', 'apellidos'], transaction: t }),
+      ]);
+      await db.logs_eliminacion_pacientes.create({
+        id_expediente: cuenta.id_expediente, id_cuenta, area: 'Laboratorio',
+        numero_expediente: expediente ? expediente.expediente : null,
+        nombre_paciente: expediente ? `${expediente.nombres} ${expediente.apellidos}` : null,
+        motivo: `Examen quitado: ${tipo ? tipo.nombre : id}${conResultados ? ' (tenía resultados)' : ''}`.slice(0, 255),
+        total_cuenta: examen.total, created_by: usuario, updated_by: usuario,
+      }, { transaction: t });
       await examen.destroy({ transaction: t });
 
       const examenesRestantes = await Examenes.count({ where: { id_cuenta }, transaction: t });
       let cuentaEliminada = false;
       if (examenesRestantes === 0) {
+        await db.lab_detalle_cuentas.destroy({ where: { id_lab_cuenta: id_cuenta }, transaction: t });
         await cuenta.destroy({ transaction: t });
         cuentaEliminada = true;
       } else if (Number(examen.estado) !== 4) { // anulado: ya se descontó de la cuenta

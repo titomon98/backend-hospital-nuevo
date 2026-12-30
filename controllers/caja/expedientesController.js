@@ -111,8 +111,9 @@ async function datosDelExpediente(idExp, idsCuentas, t) {
 
 // Al eliminar un expediente completo: borra lo que depende del EXPEDIENTE (no de su cuenta),
 // si no la FK rechaza el borrado. Devuelve el motivo si no se debe eliminar (dinero ya
-// cobrado o resultados de laboratorio), o null si se borro.
-async function borrarDatosDelExpediente(idExp, idsCuentas, t) {
+// cobrado o resultados de laboratorio), o null si se borro. conResultados: Gerencia/Administracion
+// ya confirmo que tambien se borran los examenes con resultados sin cobrar (p. ej. una practica).
+async function borrarDatosDelExpediente(idExp, idsCuentas, t, conResultados) {
     const e = { where: { id_expediente: idExp }, transaction: t };
     const labs = await Cuenta_Lab.findAll({ ...e, attributes: ['id', 'estado'] });
     const idsLab = labs.map((l) => l.id);
@@ -127,7 +128,7 @@ async function borrarDatosDelExpediente(idExp, idsCuentas, t) {
     ]);
     const impide = [
         (pagosLab || labs.some((l) => Number(l.estado) === 0)) && 'laboratorio ya pagado',
-        resultados && 'exámenes con resultados',
+        resultados && !conResultados && 'exámenes con resultados',
         facturas && 'facturas',
         ventas && 'ventas libres',
     ].filter(Boolean);
@@ -1885,7 +1886,10 @@ module.exports = {
     // a que hora). Se usa desde Emergencias.vue (solo cuando hay una sola cuenta).
     async delete (req, res) {
         const responsable = req.user?.user ?? req.body.user ?? null;
-        const motivo = req.body.motivo ?? null;
+        const conResultados = req.body.borrar_resultados === true && [1, 3].includes(Number(req.user?.id_tipo_usuario));
+        const motivo = conResultados
+            ? `${req.body.motivo || 'Sin motivo'} (se borraron exámenes con resultados)`.slice(-255)
+            : req.body.motivo ?? null;
         const t = await db.sequelize.transaction();
         try {
             const expediente = await Expediente.findByPk(req.body.id, {
@@ -1921,10 +1925,11 @@ module.exports = {
             // Con ingresos previos no se borra el expediente completo (se perderia su historial).
             const impide = area === 'Emergencia' && idsCuentas.length > 1
                 ? 'El paciente no puede ser eliminado permanentemente ya que tiene ingresos previos en hospital'
-                : await borrarDatosDelExpediente(req.body.id, idsCuentas, t);
+                : await borrarDatosDelExpediente(req.body.id, idsCuentas, t, conResultados);
             if (impide) {
                 await t.rollback();
-                return res.status(400).json({ msg: impide });
+                // Si lo unico que impide son los resultados, la pantalla pregunta si tambien se borran.
+                return res.status(400).json({ msg: impide, solo_resultados: impide.endsWith('tiene exámenes con resultados.') });
             }
 
             if (idsCuentas.length > 0) {

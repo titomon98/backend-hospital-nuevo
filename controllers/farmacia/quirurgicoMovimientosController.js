@@ -4,54 +4,11 @@ const db = require("../../models");
 const Movimiento = db.quirurgico_movimientos;
 const Quirurgico = db.quirurgicos;
 const Op = db.Sequelize.Op;
+const { crearMovimiento } = require('../../utils/movimientoInventario');
 
 module.exports = {
-    create(req, res) {
-        let form = req.body.form
-        let currentUser = req.body.currentUser
-        let existencia_nueva
-        let descripcion
+    create: crearMovimiento({ Producto: Quirurgico, Movimiento, campo: 'quirurgico', nombre: 'material quirúrgico' }),
 
-        if (form.movimiento === 'SALIDA') {
-            descripcion = 'Retiro de medicamentos realizado a través de menú de movimientos por ' + currentUser.user
-            existencia_nueva = parseInt(form.quirurgico.existencia_actual) - parseInt(form.cantidad)
-        } else if (form.movimiento === 'ENTRADA') {
-            descripcion = 'Ingreso de medicamentos realizado a través de menú de movimientos por ' + currentUser.user
-            existencia_nueva = parseInt(form.quirurgico.existencia_actual) + parseInt(form.cantidad)
-        }
-
-        const datos = {
-            cantidad: form.cantidad,
-            existencia_previa: form.quirurgico.existencia_actual,
-            existencia_nueva: existencia_nueva,
-            precio_costo: form.precio_costo,
-            precio_venta: form.precio_venta,
-            movimiento: form.movimiento,
-            id_quirurgico: form.quirurgico.id,
-            descripcion: descripcion,
-            estado: 1
-        };
-
-        Quirurgico.update({ 
-            existencia_actual: existencia_nueva
-        },
-        { where: { 
-            id: form.quirurgico.id 
-        }})
-
-        Movimiento.create(datos)
-        .then(tipo => {
-            
-            res.send(tipo);
-        })
-        .catch(error => {
-            console.log(error)
-            return res.status(400).json({ msg: 'Ha ocurrido un error, por favor intente más tarde' });
-        });
-                    
-    },
-
- 
     list(req, res) {
         const getPagingData = (data, page, limit) => {
             const { count: totalItems, rows: referido } = data;
