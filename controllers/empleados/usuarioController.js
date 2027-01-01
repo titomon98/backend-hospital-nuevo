@@ -10,44 +10,61 @@ const { TURNO_24X48, diasDeCiclo, hoyGT, fechaGT } = require('../../utils/turnos
 // El indice uq_usuarios_user impide repetir el nombre de usuario (sin distinguir mayusculas).
 const USUARIO_REPETIDO = { message: 'Ese nombre de usuario ya existe. Elija otro.', msg: 'Ese nombre de usuario ya existe. Elija otro.' };
 const esRepetido = (err) => err && err.name === 'SequelizeUniqueConstraintError';
+// Casilla 'Es medico interno': devuelve el id del medico ligado (0 = no es interno) y, si no esta en el
+// catalogo, lo registra con el nombre del usuario. A su nombre se cobran los Q25 (utils/honorarioInterno).
+const errorMedico = (texto) => Object.assign(new Error(texto), { esMedico: true });
+const medicoInterno = async (form, usuario, responsable, transaction) => {
+    if (Number(form.userType.id) !== 11) return 0;
+    if (!form.medico_nuevo) {
+        const id = parseInt(form.medico?.id ?? form.medico) || 0;
+        if (!id || !await db.medicos.findOne({ where: { id, estado: 1 }, transaction })) {
+            throw errorMedico('Elija el médico del catálogo o marque que se registre como nuevo.');
+        }
+        return id;
+    }
+    const nombre = `${usuario.nombre || ''} ${usuario.apellidos || ''}`.trim();
+    if (!nombre) throw errorMedico('Este usuario no tiene nombre: registre al médico en el catálogo y elíjalo de la lista.');
+    const existente = await db.medicos.findOne({ where: { nombre, estado: 1 }, transaction });
+    if (existente) return existente.id;
+    const especialidad = await db.especialidades.findOne({ where: { nombre: { [Op.like]: '%general%' } }, transaction })
+        || await db.especialidades.findOne({ order: [['id', 'ASC']], transaction });
+    const medico = await db.medicos.create({
+        nombre, telefono: usuario.telefono || '', correo: usuario.correo || '', observaciones: 'Médico interno',
+        estado: 1, id_especialidad: especialidad.id, created_by: responsable
+    }, { transaction });
+    return medico.id;
+};
 const GRUPOS = { 0: 'hoy', 1: 'ayer', 2: 'manana' };
 const DESFASE = { ayer: -1, hoy: 0, manana: 1 };
 
 module.exports = {
-    create(req, res) {
-        let form = req.body.form
-        var salt = bcrypt.genSaltSync(10);
-        var hash = bcrypt.hashSync(form.password, salt);
-        const datos = {
-            user: String(form.user || '').trim(),
-            password: hash,
-            estado: 1,
-            id_tipo_usuario: form.userType.id,
-            nombre: form.nombre || '',
-            apellidos: form.apellidos || '',
-            telefono: form.telefono || '',
-            correo: form.correo || '',
-            // El select manda el medico completo ({ id, nombre }): parseInt del objeto daba 0 y al interno no se le cobraba su honorario.
-            id_medico: parseInt(form.medico?.id ?? form.medico) || 0
-          };
-
-        Usuario.create(datos)
-        .then(usuario => {
-        const { password, ...sinPassword } = usuario.get({ plain: true });
-        res.send(sinPassword);
-
-        })
-        .catch(err => {
-        if (esRepetido(err)) return res.status(409).json(USUARIO_REPETIDO);
-        res.status(500).send({
-            message:
-            err.message || "Ocurrió un error"
-        });
-        });
-                    
+    async create(req, res) {
+        const form = req.body.form
+        try {
+            const usuario = await db.sequelize.transaction(async (transaction) => {
+                const datos = {
+                    user: String(form.user || '').trim(),
+                    password: bcrypt.hashSync(form.password, bcrypt.genSaltSync(10)),
+                    estado: 1,
+                    id_tipo_usuario: form.userType.id,
+                    nombre: form.nombre || '',
+                    apellidos: form.apellidos || '',
+                    telefono: form.telefono || '',
+                    correo: form.correo || '',
+                };
+                datos.id_medico = await medicoInterno(form, datos, req.user?.user, transaction);
+                return Usuario.create(datos, { transaction });
+            });
+            const { password, ...sinPassword } = usuario.get({ plain: true });
+            res.send(sinPassword);
+        } catch (err) {
+            if (esRepetido(err)) return res.status(409).json(USUARIO_REPETIDO);
+            if (err.esMedico) return res.status(400).json({ message: err.message, msg: err.message });
+            console.error(err);
+            res.status(500).send({ message: err.message || "Ocurrió un error" });
+        }
     },
 
- 
     list(req, res) {
         const getPagingData = (data, page, limit) => {
             const { count: totalItems, rows: referido } = data;
@@ -122,25 +139,28 @@ module.exports = {
         .catch(error => res.status(400).send(error))
     },
 
-    update (req, res) {
-        let form = req.body.form
-        if (!form || !form.id || !form.user || !form.password || !form.userType?.id) {
-            return res.status(400).json({ msg: 'Usuario, contraseña y tipo de usuario son requeridos' })
+    async update (req, res) {
+        const form = req.body.form
+        if (!form || !form.id || !form.user || !form.userType?.id) {
+            return res.status(400).json({ msg: 'Usuario y tipo de usuario son requeridos', message: 'Usuario y tipo de usuario son requeridos' })
         }
-        var salt = bcrypt.genSaltSync(10);
-        var hash = bcrypt.hashSync(form.password, salt);
-        Usuario.update(
-            { 
-                user: String(form.user).trim(),
-                password: hash,
-                id_tipo_usuario: form.userType.id
-            },
-            { where: { 
-                id: form.id 
-            } }
-        )
-        .then(usuario => res.status(200).send('El registro ha sido actualizado'))
-        .catch(error => esRepetido(error) ? res.status(409).json(USUARIO_REPETIDO) : res.status(400).send(error))
+        try {
+            await db.sequelize.transaction(async (transaction) => {
+                const usuario = await Usuario.findByPk(form.id, { transaction });
+                if (!usuario) throw errorMedico('El usuario no existe.');
+                const datos = { user: String(form.user).trim(), id_tipo_usuario: form.userType.id };
+                // Vacia = conserva la contraseña actual.
+                if (form.password) datos.password = bcrypt.hashSync(form.password, bcrypt.genSaltSync(10));
+                if (form.medico_nuevo !== undefined) datos.id_medico = await medicoInterno(form, usuario, req.user?.user, transaction);
+                await usuario.update(datos, { transaction });
+            });
+            res.status(200).send('El registro ha sido actualizado');
+        } catch (error) {
+            if (esRepetido(error)) return res.status(409).json(USUARIO_REPETIDO);
+            if (error.esMedico) return res.status(400).json({ message: error.message, msg: error.message });
+            console.error(error);
+            res.status(400).json({ message: 'Ha ocurrido un error, por favor intente más tarde' });
+        }
     },
 
     activate (req, res) {

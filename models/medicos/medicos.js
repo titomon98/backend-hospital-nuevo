@@ -45,7 +45,9 @@ module.exports = (sequelize, DataTypes) => {
     id_especialidad: {
         type: DataTypes.INTEGER,
         allowNull: false
-    }
+    },
+    created_by: DataTypes.STRING,
+    updated_by: DataTypes.STRING
   }, {
     sequelize,
     modelName: 'medicos',
