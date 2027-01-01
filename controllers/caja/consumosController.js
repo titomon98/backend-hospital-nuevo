@@ -1185,6 +1185,7 @@ module.exports = {
             const honorariosNormales = honorarios.filter(h => h.descripcion !== 'pago a medico interno por emergencia');
             const emergenciaMedicoInterno = honorarios.filter(h => h.descripcion === 'pago a medico interno por emergencia');
             const EmergenciasMedicoInterno = emergenciaMedicoInterno.reduce((acc, item) => acc + parseFloat(item.total), 0);
+            const medicoInterno = emergenciaMedicoInterno.map(h => h.medico?.nombre).filter(Boolean).join(', ');
 
             // NOMBRE DEL MEDICO
             let nombremedico = 'NO ASIGNADO';
@@ -1249,6 +1250,7 @@ module.exports = {
                 salaOperaciones,
                 honorarios: honorariosNormales,
                 EmergenciasMedicoInterno,
+                medicoInterno,
                 nombremedico,
                 numerohabitacion,
                 fechaFormateada,
