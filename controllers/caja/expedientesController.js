@@ -13,7 +13,7 @@ const DetalleCuentas = db.detalle_cuentas;
 const Op = db.Sequelize.Op;
 const busquedaPaciente = require('../../utils/busquedaPaciente');
 const { numeroHospital, numeroIngreso } = require('../../utils/numeroExpediente');
-const { cobrarPorIngreso } = require('../../utils/honorarioInterno');
+const { cobrarPorIngreso, ajustarPorTipo } = require('../../utils/honorarioInterno');
 const DetalleHabitaciones = db.detalle_habitaciones;
 
 const Honorario = db.detalle_honorarios
@@ -638,6 +638,7 @@ module.exports = {
                 }
                 await abierta.update({ costo_base: costo, updated_by: createHabitacion.created_by })
                 await Cuenta.update({ tipo_paciente: resolverCategoria(form) }, { where: { id: form.cuenta } })
+                await ajustarPorTipo(form.cuenta, resolverCategoria(form), createHabitacion.created_by)
                 return res.send({ msg: 'Tarifa de habitación actualizada' })
             }
             if (form.corregir) {
@@ -659,6 +660,7 @@ module.exports = {
             { tipo_paciente: resolverCategoria(form) },
             { where: { id: form.cuenta } }
         )
+        await ajustarPorTipo(form.cuenta, resolverCategoria(form), createHabitacion.created_by)
         await Habitaciones.update(
             {
                 estado: 1,
@@ -751,7 +753,7 @@ module.exports = {
                 .then(async (cuenta) => {
                     await cuenta.update({ numero: cuenta.id });
                     // En Emergencia se cobra al trasladar.
-                    if (status !== 5) await cobrarPorIngreso(req.user?.user, cuenta.id).catch(console.error); // sin frenar la habitacion
+                    if (status !== 5) await cobrarPorIngreso(req.user?.user, cuenta).catch(console.error); // sin frenar la habitacion
                     // Primer dia de habitacion desde el ingreso (antes no se creaba y la cuenta salia sin habitacion).
                     const habitacion = await Habitaciones.findByPk(form.habitacion);
                     if (!habitacion) return;
@@ -2066,7 +2068,7 @@ module.exports = {
                 // no entran al total de la cuenta del hospital.
                 [],
                 SalaOperaciones.findAll({ where: { id_cuenta }, attributes: ['total'] }),
-                Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, attributes: ['total'] }),
+                Honorario.scope('conInterno').findAll({ where: { id_cuenta }, attributes: ['total'] }),
             ]);
 
             const sumar = (arr, campo) =>
@@ -2263,7 +2265,7 @@ module.exports = {
                 created_by: responsable
             }, { transaction: t });
             await nuevaCuenta.update({ numero: nuevaCuenta.id }, { transaction: t });
-            await cobrarPorIngreso(req.user?.user, nuevaCuenta.id, t);
+            await cobrarPorIngreso(req.user?.user, nuevaCuenta, t);
 
             // 3) Detalle de habitacion (cuarto) sobre la cuenta nueva.
             //    Costo segun tipo de paciente / estudio (igual que asignarHabitacion).
@@ -2385,7 +2387,7 @@ module.exports = {
                 // Los examenes son de lab_cuentas y se cobran en la caja del laboratorio:
                 // no entran al total de la cuenta del hospital.
                 [],
-                Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, attributes: ['total'] }),
+                Honorario.scope('conInterno').findAll({ where: { id_cuenta }, attributes: ['total'] }),
             ]);
  
             const sumar = (arr, campo) =>
@@ -2646,6 +2648,8 @@ module.exports = {
                     }
                 }
                 await cuenta.update({ tipo_paciente: categoria, updated_by: user }, { transaction: t });
+                // Con el paciente ya egresado (sin habitacion abierta) el total no se toca.
+                if (detalle) await ajustarPorTipo(cuenta.id, categoria, user, t);
             }
 
             await t.commit();

@@ -69,7 +69,10 @@ module.exports = (sequelize, DataTypes) => {
     timestamps: false,
     // Honorarios eliminados (estado 100) no salen en cortes, cuentas ni vouchers.
     // Para verlos (auditoria) usar .unscoped().
-    defaultScope: { where: { estado: { [Op.ne]: 100 } } },
+    // Los Q25 del medico interno (lugar 'Emergencia interno', utils/honorarioInterno) son un gasto de
+    // HOSPITAL, no un honorario: tampoco salen aqui. Quien suma la cuenta completa usa .scope('conInterno').
+    defaultScope: { where: { estado: { [Op.ne]: 100 }, lugar: { [Op.or]: [{ [Op.ne]: 'Emergencia interno' }, { [Op.is]: null }] } } },
+    scopes: { conInterno: { where: { estado: { [Op.ne]: 100 } } } },
   });
   return detalle_honorarios;
 };

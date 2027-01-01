@@ -148,6 +148,17 @@ const fmtGT  = (d) => (d ? moment.utc(d).format('DD/MM/YYYY HH:mm') : '');
 const ESTADOS_DENTRO = [1, 3, 4, 5, 91, 93, 94, 95];
 const ESTADO_CUENTA = { 1: 'ABIERTA', 10: 'CUENTA PARCIAL PENDIENTE DE PAGO', 0: 'CERRADA' };
 
+// Los Q25 del medico interno se guardan con los honorarios, pero son un gasto de hospital.
+const esInterno = (h) => h.descripcion === 'pago a medico interno por emergencia';
+const separarInterno = (honorarios) => {
+    const internos = honorarios.filter(esInterno);
+    return {
+        honorariosNormales: honorarios.filter(h => !esInterno(h)),
+        EmergenciasMedicoInterno: internos.reduce((acc, h) => acc + (parseFloat(h.total) || 0), 0),
+        medicoInterno: internos.map(h => h.medico?.nombre).filter(Boolean).join(', '),
+    };
+};
+
 // Barrido de TODO lo cargado a una cuenta, una fila por cargo, con fecha y hora.
 // Mismos filtros que getDataSumario, para que el total coincida con la cuenta.
 // Cada item trae los datos de su seccion del Excel (clase, habitacion, sala...).
@@ -161,7 +172,7 @@ async function itemsDeCuenta(id_cuenta) {
         MovimientoMedicamentos.findAll({ where: { id_cuenta, estado: 1 }, include: [{ ...conClase(Medicamento, ['nombre', 'anestesico'])[0], required: true }] }),
         MovimientoQuirurgico.findAll({ where: { id_cuenta, estado: 1 }, include: [...conClase(Quirurgico, ['nombre']), { model: db.paquetes, attributes: ['nombre'] }] }),
         SalaOperaciones.findAll({ where: { id_cuenta }, include: [{ model: Categoria, attributes: ['categoria'] }] }),
-        Honorario.findAll({ where: { id_cuenta, estado: { [Op.ne]: 100 } }, include: [{ model: Medico, attributes: ['nombre'] }] }),
+        Honorario.scope('conInterno').findAll({ where: { id_cuenta }, include: [{ model: Medico, attributes: ['nombre'] }] }),
         DetalleHabitaciones.findAll({ where: { id_cuenta, estado: 1 }, order: [['ingreso', 'ASC']] }),
     ]);
 
@@ -216,7 +227,7 @@ async function itemsDeCuenta(id_cuenta) {
               duracion: o.horas ? `${num(o.horas)} hora(s)` : '', total: o.total });
     }
     for (const h of honorarios) {
-        const interno = h.descripcion === 'pago a medico interno por emergencia';
+        const interno = esInterno(h);
         add({ fecha: fmtUTC(h.createdAt || h.updatedAt), categoria: interno ? 'EMERGENCIAS MÉDICO INTERNO' : 'HONORARIOS',
               descripcion: `${h.medico ? h.medico.nombre : ''}${h.descripcion ? '/' + h.descripcion : ''}`, total: h.total });
     }
@@ -971,7 +982,8 @@ module.exports = {
                     ventilador: ventilador.map(servicio), otros: otros.map(servicio),
                 },
                 laboratorio: examenes.map(e => filaManejo(e, { examen: e.examenes_almacenado ? e.examenes_almacenado.nombre : '' })),
-                honorarios: honorarios.map(h => filaManejo(h, { medico: h.medico ? h.medico.nombre : '' })),
+                honorarios: honorarios.filter(h => !esInterno(h)).map(h => filaManejo(h, { medico: h.medico ? h.medico.nombre : '' })),
+                interno: honorarios.filter(esInterno).map(h => filaManejo(h, { medico: h.medico ? h.medico.nombre : '' })),
                 sala: sala.map(o => filaManejo(o, { sala: o.categoria_sala_operacione ? o.categoria_sala_operacione.categoria : '' })),
                 habitaciones,
                 notas: {
@@ -1169,8 +1181,8 @@ module.exports = {
                     attributes: ['id', 'descripcion', 'horas', 'total', 'id_cuenta', 'createdAt', 'updatedAt', 'id_categoria'],
                 }),
 
-                Honorario.findAll({
-                    where: { id_cuenta, estado: { [Op.ne]: 100 } },
+                Honorario.scope('conInterno').findAll({
+                    where: { id_cuenta },
                     attributes: ['id', 'id_medico', 'descripcion', 'total', 'updatedAt', 'estado'],
                     include: [{ model: Medico, attributes: ['nombre'] }],
                 }),
@@ -1182,10 +1194,7 @@ module.exports = {
             ]);
 
             // SEPARAR HONORARIOS NORMALES DE EMERGENCIA MÉDICO INTERNO
-            const honorariosNormales = honorarios.filter(h => h.descripcion !== 'pago a medico interno por emergencia');
-            const emergenciaMedicoInterno = honorarios.filter(h => h.descripcion === 'pago a medico interno por emergencia');
-            const EmergenciasMedicoInterno = emergenciaMedicoInterno.reduce((acc, item) => acc + parseFloat(item.total), 0);
-            const medicoInterno = emergenciaMedicoInterno.map(h => h.medico?.nombre).filter(Boolean).join(', ');
+            const { honorariosNormales, EmergenciasMedicoInterno, medicoInterno } = separarInterno(honorarios);
 
             // NOMBRE DEL MEDICO
             let nombremedico = 'NO ASIGNADO';
@@ -1416,10 +1425,9 @@ module.exports = {
                     },
                     attributes: ['total'],
                 }),
-                Honorario.findAll({
+                Honorario.scope('conInterno').findAll({
                     where: {
                         id_cuenta,
-                        estado: { [Op.ne]: 100 },
                         descripcion: 'pago a medico interno por emergencia'
                     },
                     attributes: ['total'],
@@ -1608,8 +1616,8 @@ module.exports = {
                     include: [{ model: Categoria, attributes: ['categoria'] }],
                     attributes: ['id', 'descripcion', 'horas', 'total'],
                 }),
-                Honorario.findAll({
-                    where: { id_cuenta, estado: { [Op.ne]: 100 } },
+                Honorario.scope('conInterno').findAll({
+                    where: { id_cuenta },
                     attributes: ['id', 'id_medico', 'descripcion', 'total'],
                     include: [{ model: Medico, attributes: ['nombre'] }],
                 }),
@@ -1618,6 +1626,8 @@ module.exports = {
                     attributes: ['tipo_habitacion', 'costo_base', 'ingreso', 'salida', 'id_habitacion'],
                 }),
             ]);
+
+            const { honorariosNormales, EmergenciasMedicoInterno, medicoInterno } = separarInterno(honorarios);
 
             // Cargar habitaciones para saber cuáles son ambulatorias
             const idsHabitacion = [...new Set(detallesHabitacion.map(d => d.id_habitacion).filter(Boolean))];
@@ -1687,7 +1697,9 @@ module.exports = {
                 consumosQuirurgicos:    consumosQuirurgicos.map(i => ({ ...i.toJSON(), total: parseFloat(i.total || 0) || 0 })),
                 examenes:               examenes.map(i => ({ ...i.toJSON(), total: parseFloat(i.total || 0) || 0 })),
                 salaOperaciones:        salaOperaciones.map(i => ({ ...i.toJSON(), total: parseFloat(i.total || 0) || 0 })),
-                honorarios:             honorarios.map(i => ({ ...i.toJSON(), total: parseFloat(i.total || 0) || 0 })),
+                honorarios:             honorariosNormales.map(i => ({ ...i.toJSON(), total: parseFloat(i.total || 0) || 0 })),
+                EmergenciasMedicoInterno,
+                medicoInterno,
             });
 
         } catch (error) {

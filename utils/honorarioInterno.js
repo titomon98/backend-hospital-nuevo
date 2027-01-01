@@ -3,17 +3,23 @@ const { Op } = db.Sequelize;
 
 // Q25 del medico interno (usuario rol 11 con id_medico: casilla 'Es medico interno' en Usuarios). Se cobran al
 // trasladar desde Emergencia y cuando el propio interno ingresa o reingresa al paciente directo a hospital.
-// La cuenta lo reconoce por esta descripcion.
+// Solo en Hospitalizacion: en ambulatorio, quimioterapia y estudio de sueño la fila queda anulada (100) y
+// ajustarPorTipo la activa o anula si despues cambian el tipo de paciente.
+// Se guardan en detalle_honorarios, pero cuentan como gasto de hospital (ver defaultScope del modelo).
+// La cuenta los reconoce por esta descripcion.
 const DESCRIPCION = 'pago a medico interno por emergencia';
+
+const LUGAR = 'Emergencia interno';
+const estadoPorTipo = (tipo) => (tipo === 'Hospitalización' ? 1 : 100);
 
 const conMedico = (user) =>
     user ? db.usuarios.findOne({ where: { user, id_tipo_usuario: 11, id_medico: { [Op.gt]: 0 } } }) : null;
 
-const cobrar = (interno, id_cuenta, created_by, transaction) => db.detalle_honorarios.create({
+const cobrar = (interno, id_cuenta, created_by, transaction, estado = 1) => db.detalle_honorarios.create({
     id_medico: interno.id_medico,
     id_cuenta,
-    estado: 1,
-    lugar: 'Emergencia interno',
+    estado,
+    lugar: LUGAR,
     descripcion: DESCRIPCION,
     total: 25.00,
     createdAt: new Date(),
@@ -21,9 +27,14 @@ const cobrar = (interno, id_cuenta, created_by, transaction) => db.detalle_honor
     created_by,
 }, { transaction });
 
-const cobrarPorIngreso = async (user, id_cuenta, transaction) => {
+const cobrarPorIngreso = async (user, cuenta, transaction) => {
     const interno = await conMedico(user);
-    if (interno) await cobrar(interno, id_cuenta, user, transaction);
+    if (interno) await cobrar(interno, cuenta.id, user, transaction, estadoPorTipo(cuenta.tipo_paciente));
 };
 
-module.exports = { conMedico, cobrar, cobrarPorIngreso };
+const ajustarPorTipo = (id_cuenta, tipo, updated_by, transaction) => db.detalle_honorarios.unscoped().update(
+    { estado: estadoPorTipo(tipo), updated_by },
+    { where: { id_cuenta, lugar: LUGAR, estado: { [Op.in]: [1, 100] } }, transaction }
+);
+
+module.exports = { conMedico, cobrar, cobrarPorIngreso, ajustarPorTipo };
