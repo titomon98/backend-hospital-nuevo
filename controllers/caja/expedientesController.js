@@ -2574,20 +2574,32 @@ module.exports = {
                 where: { id_cuenta: cuenta.id, estado: 1, salida: null },
                 transaction: t,
             });
-            if (abierto && abierto.tipo_habitacion !== 'Emergencia' && abierto.id_habitacion !== id_habitacion) {
-                const nueva = await Habitaciones.findOne({ where: { id: id_habitacion, estado: 1, ocupante: null }, transaction: t, lock: t.LOCK.UPDATE });
+            // Trasladado de Emergencia y aun sin habitacion: se le asigna desde la hora de ingreso del
+            // formulario (antes se ignoraba la elegida, respondia "actualizado" y no se cobraba).
+            const sinHabitacion = id_habitacion && !abierto && !(await DetalleHabitaciones.count({ where: { id_cuenta: cuenta.id, estado: 1 }, transaction: t }));
+            if (id_habitacion && !sinHabitacion && (!abierto || abierto.tipo_habitacion === 'Emergencia')) {
+                await t.rollback();
+                return res.status(409).json({ msg: 'El paciente no tiene una habitación abierta que corregir: asígnela desde "Asignar habitación"' });
+            }
+            if (sinHabitacion || (abierto && abierto.id_habitacion !== id_habitacion)) {
+                const nueva = await Habitaciones.findOne({
+                    where: { id: id_habitacion, [Op.or]: [{ estado: 1, ocupante: null }, { ocupante: id_expediente }] },
+                    transaction: t, lock: t.LOCK.UPDATE
+                });
                 if (!nueva) {
                     await t.rollback();
                     return res.status(409).json({ msg: 'La habitación elegida ya no está disponible' });
                 }
                 await Habitaciones.update({ estado: 1, ocupante: null }, { where: { ocupante: id_expediente }, transaction: t });
                 await nueva.update({ estado: 2, ocupante: id_expediente }, { transaction: t });
-                await abierto.update({
+                const datos = {
                     id_habitacion: nueva.id,
                     tipo_habitacion: nueva.tipo,
                     costo_base: costoPorCategoria(nueva, cuenta.tipo_paciente) ?? nueva.costo_diario,
                     updated_by: user,
-                }, { transaction: t });
+                };
+                if (abierto) await abierto.update(datos, { transaction: t });
+                else await DetalleHabitaciones.create({ ...datos, id_cuenta: cuenta.id, estado: 1, ingreso: ing.ingreso, salida: null, created_by: user }, { transaction: t });
             }
 
             await cuenta.update({ fecha_ingreso: fecha, hora_ingreso: hora, updated_by: user }, { transaction: t });

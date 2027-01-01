@@ -144,13 +144,15 @@ module.exports = {
                 });
             }
 
-            const usuario = await Usuario.findOne({
-                where: { user: req.body.user }
-            });
+            // Médico interno: quien traslada o, si no es médico (enfermería, administración), quien
+            // ingresó la emergencia, igual que en la hoja de emergencia. Antes solo el primero, y si
+            // no tenía médico ligado no se cobraba ni se avisaba.
+            const conMedico = (user) => user ? Usuario.findOne({ where: { user, id_medico: { [Op.gt]: 0 } } }) : null;
+            const interno = (await conMedico(req.user.user)) || (await conMedico(cuentas[0].created_by));
 
-            if (usuario && usuario.id_medico) {
+            if (interno) {
                 await DetalleHonorarios.create({
-                    id_medico: usuario.id_medico,
+                    id_medico: interno.id_medico,
                     id_cuenta: cuentas[0].id,
                     estado: 1,
                     lugar: 'Emergencia interno',
@@ -168,7 +170,10 @@ module.exports = {
                 { where: { id: req.body.id } }
             );
 
-            return res.status(200).json({ msg: 'Estado actualizado correctamente' });
+            return res.status(200).json({
+                msg: 'Estado actualizado correctamente',
+                aviso: interno ? null : `No se cobró el médico interno (Q25.00): ni ${req.user.user} ni ${cuentas[0].created_by || 'quien ingresó la emergencia'} tienen un médico asignado en su usuario.`
+            });
 
         } catch (error) {
             console.error(error);

@@ -27,7 +27,8 @@ module.exports = {
             apellidos: form.apellidos || '',
             telefono: form.telefono || '',
             correo: form.correo || '',
-            id_medico: parseInt(form.medico) || 0
+            // El select manda el medico completo ({ id, nombre }): parseInt del objeto daba 0 y al interno no se le cobraba su honorario.
+            id_medico: parseInt(form.medico?.id ?? form.medico) || 0
           };
 
         Usuario.create(datos)
