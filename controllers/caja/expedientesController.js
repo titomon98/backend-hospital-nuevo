@@ -13,6 +13,7 @@ const DetalleCuentas = db.detalle_cuentas;
 const Op = db.Sequelize.Op;
 const busquedaPaciente = require('../../utils/busquedaPaciente');
 const { numeroHospital, numeroIngreso } = require('../../utils/numeroExpediente');
+const { cobrarPorIngreso } = require('../../utils/honorarioInterno');
 const DetalleHabitaciones = db.detalle_habitaciones;
 
 const Honorario = db.detalle_honorarios
@@ -749,6 +750,8 @@ module.exports = {
             Cuenta.create(datos_cuenta)
                 .then(async (cuenta) => {
                     await cuenta.update({ numero: cuenta.id });
+                    // En Emergencia se cobra al trasladar.
+                    if (status !== 5) await cobrarPorIngreso(req.user?.user, cuenta.id).catch(console.error); // sin frenar la habitacion
                     // Primer dia de habitacion desde el ingreso (antes no se creaba y la cuenta salia sin habitacion).
                     const habitacion = await Habitaciones.findByPk(form.habitacion);
                     if (!habitacion) return;
@@ -2260,6 +2263,7 @@ module.exports = {
                 created_by: responsable
             }, { transaction: t });
             await nuevaCuenta.update({ numero: nuevaCuenta.id }, { transaction: t });
+            await cobrarPorIngreso(req.user?.user, nuevaCuenta.id, t);
 
             // 3) Detalle de habitacion (cuarto) sobre la cuenta nueva.
             //    Costo segun tipo de paciente / estudio (igual que asignarHabitacion).

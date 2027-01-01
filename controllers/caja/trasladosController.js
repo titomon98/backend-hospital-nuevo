@@ -32,8 +32,7 @@ const Cuenta_Lab = db.lab_cuentas;
 const SalaOperaciones = db.servicio_sala_operaciones;
 const Categoria = db.categoria_sala_operaciones;
 
-const Usuario = db.usuarios;
-const DetalleHonorarios = db.detalle_honorarios;
+const { conMedico, cobrar } = require('../../utils/honorarioInterno');
 
 module.exports = { 
     async trasladarEmergenciaAHospital(req, res) {
@@ -147,21 +146,10 @@ module.exports = {
             // Médico interno: quien traslada o, si no es médico (enfermería, administración), quien
             // ingresó la emergencia, igual que en la hoja de emergencia. Antes solo el primero, y si
             // no tenía médico ligado no se cobraba ni se avisaba.
-            const conMedico = (user) => user ? Usuario.findOne({ where: { user, id_medico: { [Op.gt]: 0 } } }) : null;
             const interno = (await conMedico(req.user.user)) || (await conMedico(cuentas[0].created_by));
 
             if (interno) {
-                await DetalleHonorarios.create({
-                    id_medico: interno.id_medico,
-                    id_cuenta: cuentas[0].id,
-                    estado: 1,
-                    lugar: 'Emergencia interno',
-                    descripcion: 'pago a medico interno por emergencia',
-                    total: 25.00,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                    created_by: req.user?.user ?? req.body.user
-                });
+                await cobrar(interno, cuentas[0].id, req.user?.user ?? req.body.user);
             }
 
             // 🔹 ACTUALIZAR EXPEDIENTE
