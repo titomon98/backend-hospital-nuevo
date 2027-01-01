@@ -25,7 +25,10 @@ const AREAS_HOSPITAL = ['hospital', 'honorarios'];
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const q2 = (n) => Math.round(n * 100) / 100;
-const GERENCIA = [1];
+// Ver y corregir formas de pago: los mismos que validan y corrigen el cierre.
+const CORRIGEN = AREAS.hospital.validan;
+// La caja se puede cerrar antes de las 3 PM (dias con poco movimiento); el corte sigue siendo de 3 PM a 3 PM.
+const APERTURA_CIERRE = '14:30';
 // Metodos que se pueden corregir entre si (seguro y recargo de tarjeta quedan igual).
 const EDITABLES = ['efectivo', 'tarjeta', 'deposito', 'cheque', 'transferencia'];
 
@@ -46,6 +49,9 @@ async function totalesDelCorte(area, fecha) {
     const cantidad = cfg.campo ? cuentas.filter((c) => (parseFloat(c[cfg.campo]) || 0) > 0).length : cuentas.length;
     return { ...t, total: q2(METODOS.reduce((a, m) => a + t[m], 0)), cantidad_cuentas: cantidad };
 }
+
+// Los cobros de venta libre van en el corte con id 'VL-<id>' (ver ventaLibreController.cobradasDelDia).
+const idVentaLibre = (id) => { const m = /^VL-(\d+)$/.exec(String(id)); return m && Number(m[1]); };
 
 // Fecha y hora actual de Guatemala (GMT-6, sin horario de verano) como 'YYYY-MM-DDTHH:mm'.
 const ahoraGT = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 16);
@@ -77,9 +83,8 @@ module.exports = {
             if (!cfg.hacen.includes(Number(req.user.id_tipo_usuario))) {
                 return res.status(403).json({ msg: 'No tiene permiso para cerrar la caja' });
             }
-            // El corte del dia D termina a las 3:00 PM de D.
-            if (ahoraGT() < `${fecha}T${HORA_CIERRE}:00`) {
-                return res.status(400).json({ msg: `La caja de ese día se cierra a partir de las ${HORA_CIERRE - 12}:00 PM` });
+            if (ahoraGT() < `${fecha}T${APERTURA_CIERRE}`) {
+                return res.status(400).json({ msg: 'La caja de ese día se cierra a partir de las 2:30 PM' });
             }
             const previo = await Cierre.findOne({ where: { area, fecha } });
             if (previo) {
@@ -116,9 +121,17 @@ module.exports = {
             if (!(await passwordPropia(req, password))) {
                 return res.status(401).json({ msg: 'Contraseña incorrecta' });
             }
+            // Cerrada antes de las 3 PM todavia pueden entrar cobros a este corte: se valida ya completo.
+            if (ahoraGT() < `${cierre.fecha}T${HORA_CIERRE}:00`) {
+                return res.status(400).json({ msg: `El corte de ese día termina a las ${HORA_CIERRE - 12}:00 PM: valídelo a partir de esa hora` });
+            }
+            const totales = await totalesDelCorte(cierre.area, cierre.fecha);
+            if (!corregir && METODOS.some((m) => totales[m] !== q2(parseFloat(cierre[m]) || 0))) {
+                return res.status(409).json({ msg: `El corte cambió después del cierre: se cerró con Q${cierre.total} (${cierre.cantidad_cuentas} cuentas) y ahora tiene Q${totales.total.toFixed(2)} (${totales.cantidad_cuentas} cuentas). Use "Corregir cierre" para recalcularlo y validarlo.` });
+            }
             const firma = { validado_por: req.user.user, fecha_validacion: new Date(), updated_by: req.user.user };
             await cierre.update(corregir
-                ? { ...(await totalesDelCorte(cierre.area, cierre.fecha)), total_anterior: cierre.total, corregido_por: req.user.user, ...firma }
+                ? { ...totales, total_anterior: cierre.total, corregido_por: req.user.user, ...firma }
                 : firma);
             res.json(cierre);
         } catch (error) {
@@ -161,13 +174,27 @@ module.exports = {
         }
     },
 
-    // GET ?id_cuenta (solo Gerencia) -> pagos de la cuenta por rubro y sus correcciones.
+    // GET ?id_cuenta (o VL-<id>) -> pagos de la cuenta por rubro y sus correcciones.
     async pagos(req, res) {
         try {
-            if (!GERENCIA.includes(Number(req.user.id_tipo_usuario))) {
-                return res.status(403).json({ msg: 'Solo Gerencia puede ver y corregir formas de pago' });
+            if (!CORRIGEN.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia o Administración puede ver y corregir formas de pago' });
             }
             const id = req.query.id_cuenta;
+            const conJson = (filas) => filas.map((c) => ({ ...c.get({ plain: true }), antes: JSON.parse(c.antes), despues: JSON.parse(c.despues) }));
+            const idVenta = idVentaLibre(id);
+            if (idVenta) {
+                const [venta, correcciones] = await Promise.all([
+                    db.venta_libre_cuentas.findOne({ where: { id: idVenta, estado: 2 } }),
+                    db.correcciones_forma_pago.findAll({ where: { id_cuenta: 0, id_detalle_pago: idVenta }, order: [['id', 'DESC']] })
+                ]);
+                if (!venta) return res.status(404).json({ msg: 'Venta libre no encontrada' });
+                return res.json({
+                    cuenta: { id, numero: id, expediente: 'Venta libre', paciente: '', total: venta.total, total_pagado: venta.total, dia_corte: diaCorteDeUtc(venta.fecha_cobro) },
+                    pagos: [{ ...venta.get({ plain: true }), id, categoria: 'hospital' }],
+                    correcciones: conJson(correcciones)
+                });
+            }
             const cuenta = await db.cuentas.findByPk(id, { include: [{ model: db.expedientes, attributes: ['expediente', 'nombres', 'apellidos'] }] });
             if (!cuenta) return res.status(404).json({ msg: 'Cuenta no encontrada' });
             const [pagos, correcciones] = await Promise.all([
@@ -182,24 +209,27 @@ module.exports = {
                     dia_corte: Number(cuenta.estado) === 0 ? diaCorteDeUtc(cuenta.fecha_cobro || cuenta.updatedAt) : null
                 },
                 pagos,
-                correcciones: correcciones.map((c) => ({ ...c.get({ plain: true }), antes: JSON.parse(c.antes), despues: JSON.parse(c.despues) }))
+                correcciones: conJson(correcciones)
             });
         } catch (error) {
             return error400(res, error);
         }
     },
 
-    // PUT { id_pago, efectivo, tarjeta, deposito, cheque, transferencia, motivo } (solo Gerencia).
+    // PUT { id_pago, efectivo, tarjeta, deposito, cheque, transferencia, motivo } (Gerencia/Administracion).
     // Mueve montos entre metodos de un pago: la suma no cambia (seguro y recargo no se tocan).
-    // Queda en la bitacora y el cierre del corte de esa cuenta se elimina para hacerlo de nuevo.
+    // Queda en la bitacora; el cierre de ese corte se recalcula y vuelve a quedar pendiente de validacion.
     async formaPago(req, res) {
         try {
-            if (!GERENCIA.includes(Number(req.user.id_tipo_usuario))) {
-                return res.status(403).json({ msg: 'Solo Gerencia puede corregir formas de pago' });
+            if (!CORRIGEN.includes(Number(req.user.id_tipo_usuario))) {
+                return res.status(403).json({ msg: 'Solo Gerencia o Administración puede corregir formas de pago' });
             }
             const motivo = String(req.body.motivo || '').trim();
             if (motivo.length < 5) return res.status(400).json({ msg: 'Escriba el motivo de la corrección' });
-            const pago = await db.detalle_pago_cuentas.findByPk(req.body.id_pago);
+            const idVenta = idVentaLibre(req.body.id_pago);
+            const pago = idVenta
+                ? await db.venta_libre_cuentas.findOne({ where: { id: idVenta, estado: 2 } })
+                : await db.detalle_pago_cuentas.findByPk(req.body.id_pago);
             if (!pago) return res.status(404).json({ msg: 'Pago no encontrado' });
 
             const antes = Object.fromEntries(EDITABLES.map((m) => [m, q2(parseFloat(pago[m]) || 0)]));
@@ -213,20 +243,24 @@ module.exports = {
             }
             if (EDITABLES.every((m) => despues[m] === antes[m])) return res.status(400).json({ msg: 'No hay cambios' });
 
-            const cuenta = await db.cuentas.findByPk(pago.id_cuenta);
-            const dia = cuenta && Number(cuenta.estado) === 0 ? diaCorteDeUtc(cuenta.fecha_cobro || cuenta.updatedAt) : null;
+            const cobrada = idVenta ? pago : await db.cuentas.findOne({ where: { id: pago.id_cuenta, estado: 0 } });
+            const dia = cobrada ? diaCorteDeUtc(cobrada.fecha_cobro || cobrada.updatedAt) : null;
+            const areas = idVenta ? ['hospital'] : AREAS_HOSPITAL.filter((a) => !pago.categoria || pago.categoria === a);
             const user = req.user.user;
-            const result = await db.sequelize.transaction(async (t) => {
-                await pago.update(despues, { transaction: t });
+            const cierres = await db.sequelize.transaction(async (t) => {
+                await pago.update({ ...despues, updated_by: user }, { transaction: t });
                 await db.correcciones_forma_pago.create({
-                    id_detalle_pago: pago.id, id_cuenta: pago.id_cuenta, antes: JSON.stringify(antes), despues: JSON.stringify(despues),
-                    motivo, created_by: user, updated_by: user
+                    // Venta libre: no tiene cuenta (id_cuenta 0) y id_detalle_pago es el id de la venta.
+                    id_detalle_pago: pago.id, id_cuenta: idVenta ? 0 : pago.id_cuenta, antes: JSON.stringify(antes), despues: JSON.stringify(despues),
+                    motivo: motivo.slice(0, 500), created_by: user, updated_by: user
                 }, { transaction: t });
-                const borrados = dia ? await Cierre.findAll({ where: { area: AREAS_HOSPITAL, fecha: dia }, transaction: t }) : [];
-                if (borrados.length) await Cierre.destroy({ where: { id: borrados.map((c) => c.id) }, transaction: t });
-                return { dia_corte: dia, cierres_eliminados: borrados.map((c) => c.fecha) };
+                const delDia = dia ? await Cierre.findAll({ where: { area: areas, fecha: dia }, transaction: t }) : [];
+                for (const c of delDia) await c.update({ validado_por: null, fecha_validacion: null, corregido_por: user, total_anterior: c.total, updated_by: user }, { transaction: t });
+                return delDia;
             });
-            res.json(result);
+            // Ya guardado el pago: montos nuevos por metodo. Si esto fallara, validar() detecta la diferencia.
+            for (const c of cierres) await c.update(await totalesDelCorte(c.area, c.fecha));
+            res.json({ dia_corte: dia, cierres_recalculados: cierres.map((c) => c.area) });
         } catch (error) {
             return error400(res, error);
         }
